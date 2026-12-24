@@ -1,6 +1,6 @@
 # Plan: Self-Improving Agent Pipeline
 
-**Status:** APPROVED (GO — M0 in progress). Reviewed through round 7 (see `04-review-log.md`). **Replaces:** doc 03.
+**Status:** IMPLEMENTED through M4 (M0–M4 code, 20-task locked benchmark, 10/10 Claude calibration, live M1b/M2/M3 proofs complete; live Copilot runs ready once `copilot /login` + `COPILOT_GITHUB_TOKEN` are signed in). Reviewed through round 9 (see `04-review-log.md`). **Replaces:** doc 03.
 
 ## 1. Goal
 
