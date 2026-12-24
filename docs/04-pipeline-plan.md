@@ -122,6 +122,10 @@ By default agents see only `practice-repo/`. `--target repo` lets them change th
 - **Risk:** agents now edit the code that runs them. Read the diff before you merge; merged code runs outside the sandbox.
 - **Not tested:** a Copilot repo run (the workspace also holds `.github/agents/`).
 
+### 3.5 Cost: lite runs are the default
+
+`--goal` alone runs Developer, the free script checks and Reviewer, with no plan and no GO. The Developer starts on Haiku at low effort and moves to the default model after a failed check; the Reviewer runs at low effort unless the change is risky (pipeline core, data, more than 5 files) or a check has failed. The Tester runs only when a web page changes. `docs/` is left out of repo workspaces unless the goal names it. `--full` gives the planned flow. Lite runs do not count toward the Advisor trigger, because the playbook is measured on the default model.
+
 ## 4. Pipeline
 
 Plain Python scripts control the order, retries and records. They use no tokens. Each agent is a CLI session of the chosen runtime (section 4.1): new with `claude -p` or `copilot -p`, fixes by resuming that session.

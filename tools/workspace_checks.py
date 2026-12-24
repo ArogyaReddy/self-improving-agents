@@ -272,7 +272,7 @@ def materialize_throwaway_copy(base_practice_dir: Path, diff_text: str, dest_dir
 def run_script_checks(
     temp_repo: Path,
     base_practice_dir: Path,
-    scope_paths: list[str],
+    scope_paths: list[str] | None,
     expected_test_changes: list[dict[str, Any]],
     hidden_tests_dir: Path | None = None,
     target: str = "practice",
@@ -324,7 +324,8 @@ def run_script_checks(
             ],
         )
 
-    allowed = set(scope_paths)
+    # None: no plan named the files (lite run). Protected paths were already refused above.
+    allowed = set(changed_paths if scope_paths is None else scope_paths)
     out_of_scope = [p for p in changed_paths if p not in allowed]
     if out_of_scope:
         return ScriptCheckOutcome(

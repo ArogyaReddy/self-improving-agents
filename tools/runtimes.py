@@ -159,6 +159,8 @@ class ClaudeAdapter:
         resume: bool,
         playbook_text: str | None,
         json_schema: dict[str, Any] | None,
+        model: str | None = None,
+        effort: str | None = None,
     ) -> list[str]:
         allowed_tools, disallowed_tools = CLAUDE_ROLE_TOOLS[role]
         sys_prompt = self.build_system_prompt(role, playbook_text)
@@ -167,7 +169,7 @@ class ClaudeAdapter:
             "-p",
             prompt,
             "--model",
-            self.model,
+            model or self.model,
             "--setting-sources",
             "",
             "--strict-mcp-config",
@@ -186,6 +188,8 @@ class ClaudeAdapter:
             "--output-format",
             "json",
         ]
+        if effort:
+            cmd.extend(["--effort", effort])
         if resume:
             cmd.extend(["--resume", session_id])
         else:
@@ -206,6 +210,8 @@ class ClaudeAdapter:
         json_schema: dict[str, Any] | None = None,
         validator: Callable[[Any], dict[str, Any]] | None = None,
         extra_deny_paths: Sequence[Path] = (),
+        model: str | None = None,
+        effort: str | None = None,
     ) -> AgentCallResult:
         sid = session_id or str(uuid.uuid4())
         session_meta_dir.mkdir(parents=True, exist_ok=True)
@@ -235,6 +241,8 @@ class ClaudeAdapter:
             resume=resume,
             playbook_text=playbook_text,
             json_schema=json_schema,
+            model=model,
+            effort=effort,
         )
 
         try:
@@ -421,6 +429,8 @@ class CopilotAdapter:
         json_schema: dict[str, Any] | None = None,
         validator: Callable[[Any], dict[str, Any]] | None = None,
         extra_deny_paths: Sequence[Path] = (),
+        model: str | None = None,
+        effort: str | None = None,
     ) -> AgentCallResult:
         sid = session_id or str(uuid.uuid4())
         full_prompt = prompt
@@ -553,6 +563,8 @@ class FakeRuntimeAdapter:
         json_schema: dict[str, Any] | None = None,
         validator: Callable[[Any], dict[str, Any]] | None = None,
         extra_deny_paths: Sequence[Path] = (),
+        model: str | None = None,
+        effort: str | None = None,
     ) -> AgentCallResult:
         sid = session_id or str(uuid.uuid4())
         self.calls.append(
@@ -562,6 +574,8 @@ class FakeRuntimeAdapter:
                 "resume": resume,
                 "prompt": prompt,
                 "playbook_text": playbook_text,
+                "model": model,
+                "effort": effort,
             }
         )
 

@@ -109,7 +109,7 @@ def evaluate_trigger_status(
             run_id = state.get("run_id") or run_dir.name
             if state.get("playbook_hash") != playbook_hash or run_id in covered:
                 continue
-            if state.get("target") == "repo":
+            if state.get("target") == "repo" or state.get("mode") == "lite":
                 continue
             if state.get("status") not in {"DONE", "STOPPED"}:
                 continue

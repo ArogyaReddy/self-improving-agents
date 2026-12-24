@@ -26,13 +26,27 @@ def planner_prompt(request: str, target: str) -> str:
     )
 
 
+def _spec(task_plan: dict[str, Any]) -> str:
+    """The task as agents see it. A lite task names no files, so it must not show an empty list."""
+    return json.dumps({k: v for k, v in task_plan.items() if k != "scope_paths" or v}, indent=2)
+
+
 def developer_prompt(task_plan: dict[str, Any], target: str = "practice") -> str:
     where = f"{REPO_CONTEXT}\n\n" if target == "repo" else ""
+    if not task_plan["scope_paths"]:
+        if target == "repo":
+            where += (
+                "No plan lists the files: change what the goal needs. Never edit .claude/, "
+                ".github/ or other protected paths; agent and skill copies are generated from "
+                "pipeline/.\n\n"
+            )
+        else:
+            where += "No plan lists the files: change only what the goal needs.\n\n"
     name = "repository" if target == "repo" else "Mini-ROLL"
     return (
         f"{where}Implement the following approved task specification and plan in the current "
         f"{name} workspace. Stay strictly within scope_paths and run pytest and ruff check . "
-        f"before finishing:\n\n{json.dumps(task_plan, indent=2)}"
+        f"before finishing:\n\n{_spec(task_plan)}"
     )
 
 
@@ -41,7 +55,7 @@ def reviewer_prompt(task_plan: dict[str, Any], diff_text: str) -> str:
     return (
         "Review the workspace changes against this task specification and diff. Return "
         "passed=true with issues=[] only if every criterion is satisfied:\n\n"
-        f"## Task Specification\n{json.dumps(task_plan, indent=2)}\n\n"
+        f"## Task Specification\n{_spec(task_plan)}\n\n"
         f"## Unified Diff\n```diff\n{diff_text[:DIFF_LIMIT]}\n```{cut}"
     )
 
@@ -52,12 +66,12 @@ def tester_prompt(task_plan: dict[str, Any], target: str = "practice") -> str:
             f"{REPO_CONTEXT} There is no web app to start. Exercise the changed behaviour as its "
             "user would, by running the affected commands, functions and tests, against every "
             f"acceptance criterion. Do NOT edit any workspace files:\n\n"
-            f"{json.dumps(task_plan, indent=2)}"
+            f"{_spec(task_plan)}"
         )
     return (
         "Exercise the running Mini-ROLL application in this throwaway workspace as a real user "
         "against every acceptance criterion (start `python -m mini_roll.server --port "
         "<ephemeral>` in background, test via HTTP and Playwright Chrome with `--no-sandbox` "
         "when ui_check_required is true, then stop the server). Do NOT edit any workspace "
-        f"files:\n\n{json.dumps(task_plan, indent=2)}"
+        f"files:\n\n{_spec(task_plan)}"
     )

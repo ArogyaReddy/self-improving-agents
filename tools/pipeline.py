@@ -7,6 +7,7 @@ import argparse
 import datetime as dt
 import hashlib
 import json
+import re
 import shutil
 import sys
 import tempfile
@@ -53,6 +54,41 @@ from tools.workspace_checks import (
 
 ROOT = Path(__file__).resolve().parents[1]
 MAX_FIX_TRIES = 3
+# Lite runs start cheap and move up only when something fails or the change is risky.
+LITE_DEVELOPER_MODEL = "claude-haiku-5-5"
+LITE_EFFORT = "low"
+LITE_MAX_FILES = 5
+RISKY_PATHS = (
+    "tools/pipeline.py",
+    "tools/runtimes.py",
+    "tools/improve.py",
+    "tools/replay.py",
+    "mini_roll/data.py",
+)
+WEB_SUFFIXES = (".html", ".css", ".js")
+DOCS_WANTED = re.compile(r"\bdocs/|\bREADME\b|\bplan\b|\breview log\b", re.IGNORECASE)
+
+
+def changes_web_page(paths: list[str]) -> bool:
+    return any(p.endswith(WEB_SUFFIXES) or p.endswith("mini_roll/server.py") for p in paths)
+
+
+def is_risky(paths: list[str]) -> bool:
+    return len(paths) > LITE_MAX_FILES or any(p in RISKY_PATHS for p in paths)
+
+
+def lite_task(goal: str) -> dict[str, Any]:
+    """The task spec of a lite run, written by the script so no agent has to plan it."""
+    return {
+        "title": goal.strip().splitlines()[0][:72],
+        "goal": goal,
+        "acceptance_criteria": [goal, "Changed behaviour has a direct test."],
+        "ui_check_required": False,
+        "scope_paths": [],
+        "expected_test_changes": [],
+        "assumptions": [],
+        "plan_steps": ["Make the smallest change that meets the goal, with a test."],
+    }
 
 
 def sha256_bytes(content: bytes) -> str:
@@ -212,8 +248,9 @@ def run_pipeline_start(
     auto_approve: bool = False,
     max_task_usd: float = 5.0,
     target: str = "practice",
+    lite: bool = False,
 ) -> dict[str, Any]:
-    """Start a planned or `--quick` pipeline run."""
+    """Start a lite, planned or `--quick` pipeline run."""
     repo_root = repo_root.resolve()
     ensure_clean(repo_root, target)
     base_commit = get_head_commit(repo_root)
@@ -252,6 +289,26 @@ def run_pipeline_start(
         "branch": None,
         "stop_reason": None,
     }
+
+    if lite:
+        if not goal:
+            raise ValueError("A lite run requires --goal '<request>'")
+        state["mode"] = "lite"
+        state["goal"] = goal
+        task_plan = lite_task(goal)
+        (run_dir / "task.json").write_text(
+            json.dumps(task_plan, indent=2) + "\n", encoding="utf-8"
+        )
+        save_run_state(run_dir, state)
+        return _execute_build_phase(
+            repo_root=repo_root,
+            run_dir=run_dir,
+            state=state,
+            task_plan=task_plan,
+            adapter=adapter,
+            playbook_text=pb_bytes.decode("utf-8"),
+            max_task_usd=max_task_usd,
+        )
 
     if quick:
         if task_file is None:
@@ -470,6 +527,10 @@ def _execute_build_phase(
         export_workspace(repo_root, state["base_commit"], base_practice, target)
         if target == "repo":
             playbook_text = None  # the playbook is about Mini-ROLL
+            wanted = f"{task_plan['goal']} {' '.join(task_plan['scope_paths'])}"
+            if not DOCS_WANTED.search(wanted):
+                shutil.rmtree(base_practice / "docs", ignore_errors=True)
+        lite = state["mode"] == "lite"
 
         dev_work = tmp_root / "dev_work"
         create_temp_practice_git_repo(base_practice, dev_work)
@@ -483,6 +544,11 @@ def _execute_build_phase(
             for attempt in range(1, MAX_FIX_TRIES + 1):
                 state["tries"] = attempt
                 is_resume = attempt > 1
+                cheap = (
+                    {"model": LITE_DEVELOPER_MODEL, "effort": LITE_EFFORT}
+                    if lite and not is_resume and adapter.runtime_name != "copilot"
+                    else {}
+                )
                 if not is_resume:
                     dev_prompt = developer_prompt(task_plan, target)
                 else:
@@ -500,6 +566,7 @@ def _execute_build_phase(
                     session_id=dev_sid,
                     resume=is_resume,
                     playbook_text=playbook_text,
+                    **cheap,
                 )
                 _record_call(run_dir, state, d_res, max_task_usd)
 
@@ -507,7 +574,7 @@ def _execute_build_phase(
                 check = run_script_checks(
                     temp_repo=dev_work,
                     base_practice_dir=base_practice,
-                    scope_paths=task_plan["scope_paths"],
+                    scope_paths=None if lite else task_plan["scope_paths"],
                     expected_test_changes=task_plan.get("expected_test_changes", []),
                     target=target,
                 )
@@ -522,6 +589,10 @@ def _execute_build_phase(
                     save_run_state(run_dir, state)
                     continue
 
+                changed = check.changed_paths
+                light_review = lite and not is_resume and not is_risky(changed)
+                review_cost = {"effort": LITE_EFFORT} if light_review else {}
+
                 # 2. Reviewer on a fresh throwaway copy (cannot touch dev_work)
                 rev_work = tmp_root / f"rev_work_{attempt}"
                 materialize_throwaway_copy(base_practice, last_diff, rev_work)
@@ -535,6 +606,7 @@ def _execute_build_phase(
                         json_schema=CHECKER_SCHEMA,
                         validator=validate_checker_output,
                         extra_deny_paths=[dev_work],
+                        **review_cost,
                     )
                 finally:
                     adapter.cleanup_session_transcript(rev_work)
@@ -550,33 +622,40 @@ def _execute_build_phase(
                     save_run_state(run_dir, state)
                     continue
 
-                # 3. Tester on a fresh throwaway copy (starts real server + HTTP/Playwright checks)
-                test_work = tmp_root / f"test_work_{attempt}"
-                materialize_throwaway_copy(base_practice, last_diff, test_work)
-                try:
-                    t_res = adapter.run_role(
-                        role="tester",
-                        prompt=tester_prompt(task_plan, target),
-                        work_dir=test_work,
-                        session_meta_dir=meta_dir / f"tester_{attempt}",
-                        resume=False,
-                        json_schema=CHECKER_SCHEMA,
-                        validator=validate_checker_output,
-                        extra_deny_paths=[dev_work],
-                    )
-                finally:
-                    adapter.cleanup_session_transcript(test_work)
-                    shutil.rmtree(test_work, ignore_errors=True)
+                # 3. Tester on a fresh throwaway copy, only when a web page is involved
+                if task_plan["ui_check_required"] or changes_web_page(changed):
+                    test_work = tmp_root / f"test_work_{attempt}"
+                    materialize_throwaway_copy(base_practice, last_diff, test_work)
+                    try:
+                        t_res = adapter.run_role(
+                            role="tester",
+                            prompt=tester_prompt(task_plan, target),
+                            work_dir=test_work,
+                            session_meta_dir=meta_dir / f"tester_{attempt}",
+                            resume=False,
+                            json_schema=CHECKER_SCHEMA,
+                            validator=validate_checker_output,
+                            extra_deny_paths=[dev_work],
+                        )
+                    finally:
+                        adapter.cleanup_session_transcript(test_work)
+                        shutil.rmtree(test_work, ignore_errors=True)
 
-                _record_call(run_dir, state, t_res, max_task_usd)
-                assert t_res.structured is not None
-                if not t_res.structured["passed"]:
-                    t_issues = t_res.structured["issues"]
-                    for iss in t_issues:
-                        state["findings"].append({**iss, "try": attempt, "source": "tester"})
-                    feedback_Issues = t_issues
-                    save_run_state(run_dir, state)
-                    continue
+                    _record_call(run_dir, state, t_res, max_task_usd)
+                    assert t_res.structured is not None
+                    if not t_res.structured["passed"]:
+                        t_issues = t_res.structured["issues"]
+                        for iss in t_issues:
+                            state["findings"].append({**iss, "try": attempt, "source": "tester"})
+                        feedback_Issues = t_issues
+                        save_run_state(run_dir, state)
+                        continue
+
+                if lite:  # record what was built, so the run can become a past task
+                    task_plan["scope_paths"] = changed
+                    (run_dir / "task.json").write_text(
+                        json.dumps(task_plan, indent=2) + "\n", encoding="utf-8"
+                    )
 
                 # All checks, Reviewer, and Tester passed! Deliver diff to task/<run_id> branch.
                 branch_name = f"task/{state['run_id']}"
@@ -634,6 +713,11 @@ def main() -> int:
     parser.add_argument("--model", default=None, help="Pinned model ID override.")
     parser.add_argument("--quick", action="store_true", help="Skip Planner and Analyzer.")
     parser.add_argument(
+        "--full",
+        action="store_true",
+        help="Plan first (Planner, Analyzer, your GO). The default is the cheaper lite run.",
+    )
+    parser.add_argument(
         "--target",
         choices=["practice", "repo"],
         default="practice",
@@ -687,6 +771,7 @@ def main() -> int:
             auto_approve=args.auto_approve,
             max_task_usd=args.max_task_usd,
             target=args.target,
+            lite=not (args.full or args.quick or args.task),
         )
 
     run_id = result["run_id"]
