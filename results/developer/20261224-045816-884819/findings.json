@@ -1,0 +1,8 @@
+[
+  {
+    "kind": "script-failure",
+    "message": "copilot_not_authenticated: Run `copilot` -> `/login` and set COPILOT_GITHUB_TOKEN.",
+    "location": "pipeline",
+    "source": "pipeline"
+  }
+]

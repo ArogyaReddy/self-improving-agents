@@ -1,0 +1,9 @@
+[
+  {
+    "kind": "script-failure",
+    "message": "Out-of-scope files modified: ['uv.lock']. Allowed scope_paths: ['mini_roll/data.py', 'tests/test_mini_roll.py']",
+    "location": "uv.lock",
+    "try": 1,
+    "source": "script"
+  }
+]

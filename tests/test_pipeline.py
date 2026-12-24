@@ -58,10 +58,10 @@ class PipelineFlowTests(unittest.TestCase):
             repo = init_mini_repo(Path(tmp))
 
             draft_plan_v1 = {
-                "title": "Add sick leave knowledge topic",
-                "goal": "Answer sick leave policy queries from synthetic knowledge.",
+                "title": "Add bereavement leave knowledge topic",
+                "goal": "Answer bereavement leave policy queries from synthetic knowledge.",
                 "acceptance_criteria": [
-                    "Asking about 'sick leave' returns the synthetic sick leave policy."
+                    "Asking about 'bereavement leave' returns the synthetic policy."
                 ],
                 "ui_check_required": False,
                 "scope_paths": ["mini_roll/data.py"],  # Missing tests/test_mini_roll.py!
@@ -73,14 +73,16 @@ class PipelineFlowTests(unittest.TestCase):
                         "verification": "Read mini_roll/engine.py _answer_knowledge",
                     }
                 ],
-                "plan_steps": ["Add 'sick leave' entry to KNOWLEDGE_TOPICS in mini_roll/data.py."],
+                "plan_steps": [
+                    "Add 'bereavement leave' entry to KNOWLEDGE_TOPICS in mini_roll/data.py."
+                ],
             }
             draft_plan_v2 = {
                 **draft_plan_v1,
                 "scope_paths": ["mini_roll/data.py", "tests/test_mini_roll.py"],
                 "plan_steps": [
-                    "Add 'sick leave' entry to KNOWLEDGE_TOPICS in mini_roll/data.py.",
-                    "Add test_sick_leave_knowledge in tests/test_mini_roll.py.",
+                    "Add 'bereavement leave' entry to KNOWLEDGE_TOPICS in mini_roll/data.py.",
+                    "Add test_bereavement_leave_knowledge in tests/test_mini_roll.py.",
                 ],
             }
 
@@ -89,7 +91,7 @@ class PipelineFlowTests(unittest.TestCase):
                 data_py.write_text(
                     data_py.read_text(encoding="utf-8").replace(
                         '"pay schedule": (',
-                        '"sick leave": ("Employees receive 10 paid sick days per year."),\n'
+                        '"bereavement leave": ("Employees receive 5 bereavement days."),\n'
                         '    "pay schedule": (',
                     ),
                     encoding="utf-8",
@@ -97,13 +99,13 @@ class PipelineFlowTests(unittest.TestCase):
                 test_py = work_dir / "tests" / "test_mini_roll.py"
                 test_py.write_text(
                     test_py.read_text(encoding="utf-8")
-                    + "\n\ndef test_sick_leave_knowledge() -> None:\n"
+                    + "\n\ndef test_bereavement_leave_knowledge() -> None:\n"
                     '    app = MiniRollApp()\n'
-                    '    res = app.handle_message("c1", "Tell me about sick leave")\n'
-                    '    assert "10 paid sick days" in res["reply"]\n',
+                    '    res = app.handle_message("c1", "Tell me about bereavement leave")\n'
+                    '    assert "5 bereavement days" in res["reply"]\n',
                     encoding="utf-8",
                 )
-                return {"text": "Implemented sick leave knowledge topic and unit test."}
+                return {"text": "Implemented bereavement leave knowledge topic and unit test."}
 
             fake = FakeRuntimeAdapter(
                 planner_outputs=[draft_plan_v1, draft_plan_v2],
@@ -163,7 +165,7 @@ class PipelineFlowTests(unittest.TestCase):
                 text=True,
                 check=True,
             ).stdout
-            self.assertIn("10 paid sick days", show_data)
+            self.assertIn("5 bereavement days", show_data)
 
     def test_quick_flow_resumes_same_developer_on_reviewer_fix_and_blocks_test_weakening(
         self,

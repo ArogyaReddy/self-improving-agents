@@ -1,0 +1,28 @@
+{
+  "run_id": "20261224-045816-884819",
+  "status": "STOPPED",
+  "mode": "quick",
+  "runtime": "copilot",
+  "cli_version": "GitHub Copilot CLI 1.0.129.",
+  "model": "claude-sonnet-4.5",
+  "playbook_path": "kit/skills/developer-playbook/SKILL.md",
+  "playbook_hash": "6b20849b48654d4ea238e55fc8ce5b1a1f39c17b915e61e634b248eba4cfe991",
+  "base_commit": "95aa7892cb40ff2305c7fefecf88247f955c5c97",
+  "tries": 1,
+  "total_cost_usd": 0.0,
+  "total_credits": 0.0,
+  "input_tokens": 0,
+  "output_tokens": 0,
+  "calls": [],
+  "findings": [
+    {
+      "kind": "script-failure",
+      "message": "copilot_not_authenticated: Run `copilot` -> `/login` and set COPILOT_GITHUB_TOKEN.",
+      "location": "pipeline",
+      "source": "pipeline"
+    }
+  ],
+  "modified_existing_tests": [],
+  "branch": null,
+  "stop_reason": "copilot_not_authenticated: Run `copilot` -> `/login` and set COPILOT_GITHUB_TOKEN."
+}

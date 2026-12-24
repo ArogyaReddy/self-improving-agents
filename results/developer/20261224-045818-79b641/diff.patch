@@ -1,0 +1,41 @@
+diff --git a/mini_roll/static/index.html b/mini_roll/static/index.html
+index 4834b8f..4a7ccf8 100644
+--- a/mini_roll/static/index.html
++++ b/mini_roll/static/index.html
+@@ -29,6 +29,7 @@
+     <div>
+       <h1 id="company-header">Mini-ROLL — Sunrise Roasters LLC</h1>
+       <div class="badge" id="schedule-badge">Schedule: biweekly · Next pay: 2027-01-15</div>
++      <div class="badge" id="employee-count-badge"></div>
+     </div>
+     <button type="button" id="reset-btn" class="secondary">Reset</button>
+   </header>
+@@ -60,6 +61,7 @@
+     const employeesList = document.getElementById('employees-list');
+     const pendingBanner = document.getElementById('pending-banner');
+     const resetBtn = document.getElementById('reset-btn');
++    const employeeCountBadge = document.getElementById('employee-count-badge');
+ 
+     function renderMessages(messages) {
+       chatLog.innerHTML = '';
+@@ -96,6 +98,8 @@
+       const data = await res.json();
+       renderMessages(data.messages || []);
+       renderSidebar(data.employees, data.events, data.pending_action);
++      const activeCount = (data.employees || []).filter((emp) => emp.status === 'active').length;
++      employeeCountBadge.textContent = `${activeCount} active employees`;
+     }
+ 
+     chatForm.addEventListener('submit', async (e) => {
+diff --git a/tests/test_mini_roll.py b/tests/test_mini_roll.py
+index af86b7e..08b33a5 100644
+--- a/tests/test_mini_roll.py
++++ b/tests/test_mini_roll.py
+@@ -77,6 +77,7 @@ def test_http_server_chat_and_ui_page() -> None:
+             assert html_res.status == 200
+             assert 'id="chat-log"' in html
+             assert 'id="message-input"' in html
++            assert 'id="employee-count-badge"' in html
+ 
+         req = urllib.request.Request(
+             f"http://127.0.0.1:{port}/api/chat",

@@ -8,10 +8,14 @@ import datetime as dt
 import hashlib
 import json
 import shutil
+import sys
 import tempfile
 import uuid
 from pathlib import Path
 from typing import Any
+
+if __package__ in {None, ""}:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from tools.runtimes import (
     DEFAULT_CLAUDE_MODEL,
