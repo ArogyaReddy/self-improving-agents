@@ -26,10 +26,10 @@ index eb2083f..cf4b372 100644
                      conversation_id,
                      "knowledge.answered",
 diff --git a/tests/test_mini_roll.py b/tests/test_mini_roll.py
-index 08b33a5..0a4cee8 100644
+index 08b33a5..9345339 100644
 --- a/tests/test_mini_roll.py
 +++ b/tests/test_mini_roll.py
-@@ -94,3 +94,10 @@ def test_http_server_chat_and_ui_page() -> None:
+@@ -94,3 +94,11 @@ def test_http_server_chat_and_ui_page() -> None:
      finally:
          server.shutdown()
          server.server_close()
@@ -37,6 +37,7 @@ index 08b33a5..0a4cee8 100644
 +
 +def test_ira_word_boundary() -> None:
 +    app = MiniRollApp()
-+    assert "Roth or Traditional IRA" in app.handle_message("c1", "IRA options")["reply"]
++    ok = app.handle_message("c1", "IRA options")
++    assert "Roth or Traditional IRA" in ok["reply"]
 +    bad = app.handle_message("c1", "Tell a pirate miracle story")
 +    assert bad["events"][-1]["type"] == "knowledge.unmatched"

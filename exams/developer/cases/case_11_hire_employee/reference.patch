@@ -1,20 +1,21 @@
 diff --git a/mini_roll/engine.py b/mini_roll/engine.py
-index eb2083f..f00db48 100644
+index eb2083f..2c7ea75 100644
 --- a/mini_roll/engine.py
 +++ b/mini_roll/engine.py
-@@ -9,6 +9,11 @@ from typing import Any
+@@ -9,6 +9,12 @@ from typing import Any
  from mini_roll.actions import execute_preview_payroll, execute_update_hourly_rate
  from mini_roll.data import make_initial_state
  
 +HIRE_RE = re.compile(
-+    r"^hire\s+(?P<name>.+?)\s+as\s+(?P<role>.+?)\s+in\s+(?P<dept>.+?)\s+at\s+\$?(?P<rate>-?\d+(?:\.\d+)?)/hr$",
++    r"^hire\s+(?P<name>.+?)\s+as\s+(?P<role>.+?)\s+in\s+"
++    r"(?P<dept>.+?)\s+at\s+\$?(?P<rate>-?\d+(?:\.\d+)?)/hr$",
 +    re.IGNORECASE,
 +)
 +
  RATE_PATTERN = re.compile(
      r"set\s+rate\s+(?P<name>[a-zA-Z][a-zA-Z\s.'-]+?)\s+to\s+\$?(?P<rate>-?\d+(?:\.\d+)?)\b",
      re.IGNORECASE,
-@@ -100,6 +105,15 @@ class MiniRollApp:
+@@ -100,6 +106,15 @@ class MiniRollApp:
                  detail={"total_gross": res["total_gross"]},
              )
              reply = res["message"]
@@ -30,7 +31,7 @@ index eb2083f..f00db48 100644
          elif m := RATE_PATTERN.search(text):
              reply = self._stage_rate_change(
                  conversation_id,
-@@ -172,6 +186,26 @@ class MiniRollApp:
+@@ -172,6 +187,26 @@ class MiniRollApp:
          pending: dict[str, Any],
      ) -> str:
          conv["pending_action"] = None
@@ -57,7 +58,7 @@ index eb2083f..f00db48 100644
          if pending["action"] == "update_hourly_rate":
              params = pending["params"]
              res = execute_update_hourly_rate(
-@@ -207,3 +241,35 @@ class MiniRollApp:
+@@ -207,3 +242,35 @@ class MiniRollApp:
              detail={"query": lower_query},
          )
          return "I don't have verified information on that topic."

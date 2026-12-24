@@ -1,19 +1,20 @@
 diff --git a/mini_roll/engine.py b/mini_roll/engine.py
-index eb2083f..87fe9a2 100644
+index eb2083f..d27a3c2 100644
 --- a/mini_roll/engine.py
 +++ b/mini_roll/engine.py
-@@ -9,6 +9,10 @@ from typing import Any
+@@ -9,6 +9,11 @@ from typing import Any
  from mini_roll.actions import execute_preview_payroll, execute_update_hourly_rate
  from mini_roll.data import make_initial_state
  
-+import datetime as _dt
-+
-+PAY_DATE_RE = re.compile(r"^set\s+next\s+pay\s+date\s+to\s+(?P<dt>\S+)\s*$", re.IGNORECASE)
++PAY_DATE_RE = re.compile(
++    r"^set\s+next\s+pay\s+date\s+to\s+(?P<dt>\S+)\s*$",
++    re.IGNORECASE,
++)
 +
  RATE_PATTERN = re.compile(
      r"set\s+rate\s+(?P<name>[a-zA-Z][a-zA-Z\s.'-]+?)\s+to\s+\$?(?P<rate>-?\d+(?:\.\d+)?)\b",
      re.IGNORECASE,
-@@ -100,6 +104,8 @@ class MiniRollApp:
+@@ -100,6 +105,8 @@ class MiniRollApp:
                  detail={"total_gross": res["total_gross"]},
              )
              reply = res["message"]
@@ -22,7 +23,7 @@ index eb2083f..87fe9a2 100644
          elif m := RATE_PATTERN.search(text):
              reply = self._stage_rate_change(
                  conversation_id,
-@@ -172,6 +178,20 @@ class MiniRollApp:
+@@ -172,6 +179,20 @@ class MiniRollApp:
          pending: dict[str, Any],
      ) -> str:
          conv["pending_action"] = None
@@ -43,7 +44,7 @@ index eb2083f..87fe9a2 100644
          if pending["action"] == "update_hourly_rate":
              params = pending["params"]
              res = execute_update_hourly_rate(
-@@ -207,3 +227,30 @@ class MiniRollApp:
+@@ -207,3 +228,32 @@ class MiniRollApp:
              detail={"query": lower_query},
          )
          return "I don't have verified information on that topic."
@@ -51,6 +52,8 @@ index eb2083f..87fe9a2 100644
 +    def _stage_pay_date(
 +        self, conversation_id: str, conv: dict[str, Any], raw_dt: str
 +    ) -> str:
++        import datetime as _dt
++
 +        try:
 +            if len(raw_dt) != 10:
 +                raise ValueError('bad len')
