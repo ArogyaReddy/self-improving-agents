@@ -1,7 +1,7 @@
 ---
 name: pipeline
 description: Start or continue the Self-Improving Agent Pipeline (`tools/pipeline.py`) for a planned task, a `--quick` fix, or a Manager `--continue` checkpoint.
-argument-hint: "[--quick] [--runtime claude|copilot] [--task <file> | --goal \"<what to build>\"] | --continue <run-id> --yes|--no"
+argument-hint: "[--quick] [--runtime claude|copilot] [--target practice|repo] [--task <file> | --goal \"<what to build>\"] | --continue <run-id> --yes|--no"
 ---
 # Pipeline Start Skill (`/pipeline`)
 
@@ -27,6 +27,10 @@ Run `python3 tools/pipeline.py` using Bash with the arguments the user supplied:
   ```bash
   python3 tools/pipeline.py --continue <run-id> --yes
   python3 tools/pipeline.py --continue <run-id> --no
+  ```
+- **Target the pipeline's own code (`--target repo`; default is `practice`, the Mini-ROLL app):**
+  ```bash
+  python3 tools/pipeline.py --target repo --goal "<user request>"
   ```
 
 Relay the script's summary, artifact paths under `pipeline-runs/developer/<run-id>/`, and the exact `--continue` command back to the user without waiting on interactive stdin.
