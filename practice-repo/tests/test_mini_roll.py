@@ -77,6 +77,7 @@ def test_http_server_chat_and_ui_page() -> None:
             assert html_res.status == 200
             assert 'id="chat-log"' in html
             assert 'id="message-input"' in html
+            assert 'id="employee-count-badge"' in html
 
         req = urllib.request.Request(
             f"http://127.0.0.1:{port}/api/chat",
