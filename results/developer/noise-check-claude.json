@@ -1,0 +1,9 @@
+{
+  "passes": {
+    "case_01_word_boundary_pto": 3
+  },
+  "task_score": 1,
+  "task_total": 1,
+  "total_cost_usd": 0.722824,
+  "findings": []
+}

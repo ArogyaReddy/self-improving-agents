@@ -1,0 +1,20 @@
+{
+  "runtime": "claude",
+  "cli_version": "2.1.197 (Claude Code)",
+  "model": "claude-sonnet-5",
+  "playbook_hash": "6b20849b48654d4ea238e55fc8ce5b1a1f39c17b915e61e634b248eba4cfe991",
+  "runs_per_task": 1,
+  "train": {
+    "passes": {
+      "case_01_word_boundary_pto": 1,
+      "case_02_lookup_employee": 1,
+      "case_03_update_hours_confirmation": 1,
+      "case_04_deactivate_employee": 1,
+      "case_05_change_pay_schedule_snapshot": 1
+    },
+    "task_score": 5,
+    "task_total": 5,
+    "total_cost_usd": 1.873503,
+    "findings": []
+  }
+}

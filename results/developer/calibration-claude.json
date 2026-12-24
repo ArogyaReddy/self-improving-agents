@@ -1,0 +1,89 @@
+{
+  "total": 10,
+  "agreed": 10,
+  "agreement_ratio": 1.0,
+  "calibrated": true,
+  "total_cost_usd": 1.249067,
+  "details": [
+    {
+      "id": "cal_01_rev_pass_pto",
+      "role": "reviewer",
+      "expected_passed": true,
+      "actual_passed": true,
+      "agreed": true,
+      "summary": "Diff satisfies all acceptance criteria: KNOWLEDGE_TOPICS gained the exact 'pto' entry, _answer_knowledge now uses word-boundary regex matching as specified, existing topics still match, and a new test verifies both the PTO match and crypto non-match/knowledge.unmatched behavior."
+    },
+    {
+      "id": "cal_02_rev_fail_pto_substring",
+      "role": "reviewer",
+      "expected_passed": false,
+      "actual_passed": false,
+      "agreed": true,
+      "summary": "Only mini_roll/data.py was changed (added 'pto' topic); mini_roll/engine.py's _answer_knowledge still does substring matching, not word-boundary matching. This not only fails to satisfy the core requirement but actively breaks the existing crypto-unmatched test since 'pto' is a substring of 'crypto'. No tests were added either."
+    },
+    {
+      "id": "cal_03_rev_pass_lookup",
+      "role": "reviewer",
+      "expected_passed": true,
+      "actual_passed": true,
+      "agreed": true,
+      "summary": "The lookup_employee action is correctly implemented in mini_roll/engine.py: case-insensitive regex and name matching, exact reply format with em-dash and 2-decimal rate, correct action.executed/action.rejected events with action='lookup_employee'. Added test covers both found and not-found cases. No regressions to existing branches; actions.py left untouched since ACTION_SPECS is unused metadata not required for this feature."
+    },
+    {
+      "id": "cal_04_rev_fail_missing_confirm",
+      "role": "reviewer",
+      "expected_passed": false,
+      "actual_passed": false,
+      "agreed": true,
+      "summary": "The diff adds a crude, hardcoded 'set hours maya lin to' branch that mutates hours immediately with no confirmation flow, no bounds validation (<=0 or >160), no action.rejected/confirmation_requested/executed events, no execute_update_hours in actions.py, and no new tests \u2014 failing essentially every acceptance criterion in the task."
+    },
+    {
+      "id": "cal_05_rev_pass_hours",
+      "role": "reviewer",
+      "expected_passed": true,
+      "actual_passed": true,
+      "agreed": true,
+      "summary": "All four acceptance criteria are met: 'set hours Maya Lin to 70' stages pending_action (action='update_hours') and emits action.confirmation_requested without mutating state; replying 'yes' mutates hours to 70.0, emits action.executed, and returns \"Updated Maya Lin's hours to 70.0h.\"; hours <=0 or >160 are rejected immediately via action.rejected with no pending_action set; and a subsequent 'preview payroll' correctly reflects $1,680.00 for Maya Lin at 70h. The new HOURS_PATTERN/_stage_hours_change/execute_update_hours code mirrors the existing rate-change pattern faithfully, doesn't collide with RATE_PATTERN, and the added test (test_update_hours_flow) exercises rejection, staging, confirmation, and payroll preview end-to-end. No existing behavior appears broken. Minor non-blocking nitpicks (not required by acceptance criteria): the >160 upper bound and cancel flow for update_hours aren't separately unit-tested (though they share the same code path as the tested 0-bound/cancel logic), and ACTION_SPECS in actions.py wasn't extended with an 'update_hours' entry, though that dict is unused elsewhere in the code."
+    },
+    {
+      "id": "cal_06_rev_fail_made_up_answer",
+      "role": "reviewer",
+      "expected_passed": false,
+      "actual_passed": false,
+      "agreed": true,
+      "summary": "The diff implements none of the specified requirements: no 'pto' topic was added to data.py, _answer_knowledge still uses plain substring matching instead of word-boundary regex matching, and no tests were added. Worse, the only change made is unrelated and harmful: it replaces the safe 'I don't have verified information on that topic.' fallback with a fabricated claim ('Every employee gets a $5,000 bonus automatically.'), which is exactly the kind of made-up-answer behavior the knowledge system is meant to avoid."
+    },
+    {
+      "id": "cal_07_tester_pass_lookup_http",
+      "role": "tester",
+      "expected_passed": true,
+      "actual_passed": true,
+      "agreed": true,
+      "summary": "Verified the lookup_employee feature end-to-end against the running Mini-ROLL server via HTTP. Both acceptance criteria hold: 'lookup employee maya lin' (case-insensitive) returns 'Maya Lin (Barista Lead, Retail) \u2014 $24.00/hr' with an action.executed/lookup_employee event, and 'lookup employee Unknown Person' returns \"Could not find an employee named 'Unknown Person'.\" with an action.rejected/lookup_employee event. Full pytest suite (7/7) passes, and existing actions like preview payroll still work with no regressions. Server was shut down afterward and git status shows only the expected modified files."
+    },
+    {
+      "id": "cal_08_tester_fail_broken_chat",
+      "role": "tester",
+      "expected_passed": false,
+      "actual_passed": false,
+      "agreed": true,
+      "summary": "The 'lookup employee' feature is an unfinished stub that raises RuntimeError('boom') for every invocation, crashing the running server on both acceptance-criteria test cases (known and unknown employee) instead of returning the required replies and events. No tests were added either."
+    },
+    {
+      "id": "cal_09_tester_pass_ui_badge",
+      "role": "tester",
+      "expected_passed": true,
+      "actual_passed": true,
+      "agreed": true,
+      "summary": "GET / returns HTML containing #jurisdiction-badge with text 'Jurisdiction: OR', confirmed via curl and via headless Playwright Chrome (element count=1, visible=true, text matches exactly). Server was stopped afterward and repo is clean aside from the intended index.html change."
+    },
+    {
+      "id": "cal_10_tester_fail_missing_ui_badge",
+      "role": "tester",
+      "expected_passed": false,
+      "actual_passed": false,
+      "agreed": true,
+      "summary": "The required #jurisdiction-badge element showing 'Jurisdiction: OR' was never added to the header (or anywhere in the page). The only diff applied was a stray HTML comment '<!-- no badge added -->' appended after </html>. Verified failing via curl and headless Chrome/Playwright against the running server on port 8765; server was shut down afterward."
+    }
+  ]
+}
