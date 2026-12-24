@@ -43,6 +43,7 @@ KNOWLEDGE_TOPICS: dict[str, str] = {
     "pay schedule": (
         "Sunrise Roasters LLC runs payroll on a biweekly schedule."
     ),
+    "sick leave": "Employees accrue 10 days of paid sick leave per year.",
 }
 
 
