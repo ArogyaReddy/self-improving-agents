@@ -1,0 +1,22 @@
+{
+  "round_id": "m3-rehearsal-adfa12",
+  "proposal": {
+    "summary": "Added a rule to SKILL.md requiring developers to check for and revert any incidental out-of-scope file changes (e.g., lockfiles created by `uv run pytest`) before finishing, keeping only scope_paths files modified.",
+    "rationale": "Both findings show the same root cause: running test tooling (`uv run pytest`) silently regenerates `uv.lock`, which falls outside the declared `scope_paths` and triggers a script-failure. Rather than banning a specific command (which could recur under different tool invocations), the new checklist item generalizes the fix: always verify the working tree against `scope_paths` after running any tooling and clean up incidental artifacts before ending the turn. This prevents the whole class of 'tooling side-effect modified an out-of-scope file' failures without hardcoding task or file names beyond the illustrative example.",
+    "cost_usd": 0.09106600000000001
+  },
+  "verdict": {
+    "accepted": false,
+    "old_train_score": 5,
+    "new_train_score": 5,
+    "old_holdout_score": 0,
+    "new_holdout_score": 0,
+    "regressions": [],
+    "old_cost": 1.920184,
+    "new_cost": 1.904983,
+    "reasons": [
+      "train_score_not_up (5 -> 5)"
+    ]
+  },
+  "outcome": "rejected_by_acceptance_rule"
+}
