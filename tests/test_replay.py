@@ -9,17 +9,18 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from tests.support import needs_host
 from tools.replay import (
     evaluate_acceptance_rule,
     prove_developer_cannot_read_answers,
-    validate_exam_case,
-    verify_locked_exam,
+    validate_check_case,
+    verify_locked_check,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def make_disposable_exam_repo(tmp_dir: Path, with_case: bool = True) -> tuple[Path, str]:
+def make_disposable_check_repo(tmp_dir: Path, with_case: bool = True) -> tuple[Path, str]:
     repo = tmp_dir / "repo"
     repo.mkdir(parents=True, exist_ok=True)
     shutil.copytree(ROOT / "practice-repo", repo / "practice-repo")
@@ -28,8 +29,8 @@ def make_disposable_exam_repo(tmp_dir: Path, with_case: bool = True) -> tuple[Pa
         repo / "tools",
         ignore=shutil.ignore_patterns("node_modules", "__pycache__"),
     )
-    (repo / "exams" / "developer" / "cases").mkdir(parents=True)
-    (repo / "exams" / "developer" / "holdout").mkdir(parents=True)
+    (repo / "pipeline-checks" / "developer" / "cases").mkdir(parents=True)
+    (repo / "pipeline-checks" / "developer" / "holdout").mkdir(parents=True)
 
     subprocess.run(["git", "init", "-q", "-b", "main"], cwd=repo, check=True)
     subprocess.run(["git", "config", "user.email", "t@example.com"], cwd=repo, check=True)
@@ -45,7 +46,7 @@ def make_disposable_exam_repo(tmp_dir: Path, with_case: bool = True) -> tuple[Pa
     ).stdout.strip()
 
     if with_case:
-        case_dir = repo / "exams" / "developer" / "cases" / "case_01_sample"
+        case_dir = repo / "pipeline-checks" / "developer" / "cases" / "case_01_sample"
         (case_dir / "hidden_tests").mkdir(parents=True)
         (case_dir / "meta.json").write_text(
             json.dumps({"case_id": "case_01_sample", "base_commit": base_commit}),
@@ -90,28 +91,28 @@ def make_disposable_exam_repo(tmp_dir: Path, with_case: bool = True) -> tuple[Pa
         (case_dir / "reference.patch").write_text(diff, encoding="utf-8")
 
     subprocess.run(
-        ["python3", "tools/checksum.py", "--write", "exams/developer"],
+        ["python3", "tools/checksum.py", "--write", "pipeline-checks/developer"],
         cwd=repo,
         check=True,
     )
-    subprocess.run(["git", "add", "exams/developer"], cwd=repo, check=True)
-    subprocess.run(["git", "commit", "-q", "-m", "lock exams"], cwd=repo, check=True)
+    subprocess.run(["git", "add", "pipeline-checks/developer"], cwd=repo, check=True)
+    subprocess.run(["git", "commit", "-q", "-m", "lock checks"], cwd=repo, check=True)
     return repo, base_commit
 
 
 class ReplayHarnessTests(unittest.TestCase):
-    def test_f21_rejects_empty_exam_and_uncommitted_resigned_checksums(self) -> None:
+    def test_f21_rejects_empty_check_and_uncommitted_resigned_checksums(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            empty_repo, _ = make_disposable_exam_repo(Path(tmp) / "e", with_case=False)
+            empty_repo, _ = make_disposable_check_repo(Path(tmp) / "e", with_case=False)
             with self.assertRaises(RuntimeError) as empty_ctx:
-                verify_locked_exam(empty_repo, empty_repo / "exams" / "developer")
+                verify_locked_check(empty_repo, empty_repo / "pipeline-checks" / "developer")
             self.assertIn("0 cases", str(empty_ctx.exception))
 
-            valid_repo, _ = make_disposable_exam_repo(Path(tmp) / "v", with_case=True)
+            valid_repo, _ = make_disposable_check_repo(Path(tmp) / "v", with_case=True)
             # Tamper and re-sign CHECKSUMS WITHOUT committing -> must still be caught!
             hidden = (
                 valid_repo
-                / "exams"
+                / "pipeline-checks"
                 / "developer"
                 / "cases"
                 / "case_01_sample"
@@ -120,26 +121,27 @@ class ReplayHarnessTests(unittest.TestCase):
             )
             hidden.write_text("def test_easy(): assert True\n", encoding="utf-8")
             subprocess.run(
-                ["python3", "tools/checksum.py", "--write", "exams/developer"],
+                ["python3", "tools/checksum.py", "--write", "pipeline-checks/developer"],
                 cwd=valid_repo,
                 check=True,
             )
             with self.assertRaises(RuntimeError) as tamper_ctx:
-                verify_locked_exam(valid_repo, valid_repo / "exams" / "developer")
+                verify_locked_check(valid_repo, valid_repo / "pipeline-checks" / "developer")
             self.assertIn("committed CHECKSUMS", str(tamper_ctx.exception))
 
     def test_validates_case_fails_on_base_and_passes_on_reference(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            repo, _ = make_disposable_exam_repo(Path(tmp), with_case=True)
-            case_dir = repo / "exams" / "developer" / "cases" / "case_01_sample"
-            validate_exam_case(repo, case_dir)
+            repo, _ = make_disposable_check_repo(Path(tmp), with_case=True)
+            case_dir = repo / "pipeline-checks" / "developer" / "cases" / "case_01_sample"
+            validate_check_case(repo, case_dir)
 
-    def test_developer_sandbox_cannot_read_exam_answers(self) -> None:
+    @needs_host
+    def test_developer_sandbox_cannot_read_check_answers(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            repo, _ = make_disposable_exam_repo(Path(tmp), with_case=True)
+            repo, _ = make_disposable_check_repo(Path(tmp), with_case=True)
             proof = prove_developer_cannot_read_answers(
                 repo_root=repo,
-                exam_dir=repo / "exams" / "developer",
+                check_dir=repo / "pipeline-checks" / "developer",
             )
             self.assertTrue(proof["claude_profile_blocked"])
             self.assertTrue(proof["copilot_profile_blocked"])

@@ -1,6 +1,6 @@
 ---
 name: developer-playbook
-description: Engineering playbook followed by axon-developer when building and fixing features in synthetic Mini-ROLL.
+description: Engineering playbook followed by pipeline-developer when building and fixing features in synthetic Mini-ROLL.
 ---
 # Developer Playbook (Mini-ROLL)
 

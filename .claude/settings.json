@@ -1,37 +1,35 @@
 {
   "permissions": {
     "deny": [
-      "Edit(/exams/**)",
-      "Write(/exams/**)",
+      "Edit(/pipeline-checks/**)",
+      "Write(/pipeline-checks/**)",
       "Edit(/tools/decide.py)",
       "Write(/tools/decide.py)",
       "Edit(/tools/checksum.py)",
       "Write(/tools/checksum.py)",
-      "Edit(/kit/agents/axon-reviewer.md)",
-      "Write(/kit/agents/axon-reviewer.md)",
-      "Edit(/.claude/agents/axon-reviewer.md)",
-      "Write(/.claude/agents/axon-reviewer.md)",
-      "Edit(/.github/agents/axon-reviewer.agent.md)",
-      "Write(/.github/agents/axon-reviewer.agent.md)"
+      "Edit(/pipeline/agents/pipeline-reviewer.md)",
+      "Write(/pipeline/agents/pipeline-reviewer.md)",
+      "Edit(/.claude/agents/pipeline-reviewer.md)",
+      "Write(/.claude/agents/pipeline-reviewer.md)",
+      "Edit(/.github/agents/pipeline-reviewer.agent.md)",
+      "Write(/.github/agents/pipeline-reviewer.agent.md)"
     ]
   },
   "sandbox": {
     "excludedCommands": [
       "python3 tools/pipeline.py",
       "python3 tools/pipeline.py *",
-      "*tools/pipeline.py*",
       "python3 tools/replay.py",
-      "python3 tools/replay.py *",
-      "*tools/replay.py*"
+      "python3 tools/replay.py *"
     ],
     "filesystem": {
       "denyWrite": [
-        "exams",
+        "pipeline-checks",
         "tools/decide.py",
         "tools/checksum.py",
-        "kit/agents/axon-reviewer.md",
-        ".claude/agents/axon-reviewer.md",
-        ".github/agents/axon-reviewer.agent.md"
+        "pipeline/agents/pipeline-reviewer.md",
+        ".claude/agents/pipeline-reviewer.md",
+        ".github/agents/pipeline-reviewer.agent.md"
       ]
     }
   },
@@ -42,7 +40,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"$CLAUDE_PROJECT_DIR/.claude/hooks/guard-exams.sh\""
+            "command": "\"$CLAUDE_PROJECT_DIR/.claude/hooks/guard-checks.sh\""
           }
         ]
       }

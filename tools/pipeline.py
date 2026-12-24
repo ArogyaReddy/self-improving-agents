@@ -17,12 +17,20 @@ from typing import Any
 if __package__ in {None, ""}:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from tools.interpreter import ensure_supported_python  # noqa: E402
+
+if __name__ == "__main__":
+    ensure_supported_python()
+
+from tools.prompts import developer_prompt, planner_prompt, reviewer_prompt, tester_prompt
+from tools.review_doc import update_review_doc
 from tools.runtimes import (
     DEFAULT_CLAUDE_MODEL,
     DEFAULT_COPILOT_MODEL,
     AgentCallResult,
     ClaudeAdapter,
     CopilotAdapter,
+    InfraError,
     RuntimeStoppedError,
 )
 from tools.schemas import (
@@ -36,8 +44,8 @@ from tools.schemas import (
 from tools.workspace_checks import (
     create_temp_practice_git_repo,
     deliver_diff_to_branch,
-    ensure_practice_repo_clean,
-    export_practice_repo_at_commit,
+    ensure_clean,
+    export_workspace,
     get_head_commit,
     materialize_throwaway_copy,
     run_script_checks,
@@ -111,7 +119,13 @@ def format_plan_markdown(task_plan: dict[str, Any], analyzer: dict[str, Any] | N
     return "\n".join(lines) + "\n"
 
 
-def _record_call(state: dict[str, Any], res: AgentCallResult, max_task_usd: float) -> None:
+def _record_call(
+    run_dir: Path, state: dict[str, Any], res: AgentCallResult, max_task_usd: float
+) -> None:
+    replies = run_dir / "replies"
+    replies.mkdir(parents=True, exist_ok=True)
+    name = f"{len(state['calls']) + 1:02d}-{res.role}.txt"
+    (replies / name).write_text(res.raw_text, encoding="utf-8")
     state["calls"].append(
         {
             "role": res.role,
@@ -133,7 +147,13 @@ def _record_call(state: dict[str, Any], res: AgentCallResult, max_task_usd: floa
         )
 
 
+def _developer_failed(exc: RuntimeStoppedError) -> bool:
+    """Only the Developer's own timeouts and budget stops say something about its playbook."""
+    return not isinstance(exc, InfraError) and "developer" in str(exc)
+
+
 def _finalize_stopped(
+    adapter: Any,
     repo_root: Path,
     run_dir: Path,
     state: dict[str, Any],
@@ -152,7 +172,7 @@ def _finalize_stopped(
             }
         )
     save_run_state(run_dir, state)
-    _notify_improvement_trigger(repo_root, run_dir, state)
+    _notify_improvement_trigger(repo_root, run_dir, state, adapter)
     return state
 
 
@@ -160,16 +180,26 @@ def _notify_improvement_trigger(
     repo_root: Path,
     run_dir: Path,
     state: dict[str, Any],
+    adapter: Any,
 ) -> None:
-    """Check whether 3 tasks hit the same issue kind on the current playbook hash."""
-    try:
-        from tools.improve import evaluate_trigger_status
+    """When 3 tasks hit the same issue kind, start the improvement round (it then pauses)."""
+    from tools.improve import evaluate_trigger_status, start_improvement_round
 
-        trig = evaluate_trigger_status(repo_root, state["playbook_hash"])
-        state["improvement_trigger"] = trig
-        save_run_state(run_dir, state)
-    except ImportError:
+    update_review_doc(repo_root)
+    if state.get("target") == "repo":
         return
+    trigger = evaluate_trigger_status(repo_root, state["playbook_hash"])
+    state["improvement_trigger"] = trigger
+    save_run_state(run_dir, state)
+    if not trigger["triggered"]:
+        return
+    try:
+        state["improvement_round"] = start_improvement_round(
+            repo_root, adapter, trigger, state["playbook_hash"]
+        )
+    except (RuntimeError, OSError) as exc:  # the task result stands even if drafting fails
+        state["improvement_error"] = str(exc)
+    save_run_state(run_dir, state)
 
 
 def run_pipeline_start(
@@ -181,26 +211,28 @@ def run_pipeline_start(
     playbook_path: Path | None = None,
     auto_approve: bool = False,
     max_task_usd: float = 5.0,
+    target: str = "practice",
 ) -> dict[str, Any]:
     """Start a planned or `--quick` pipeline run."""
     repo_root = repo_root.resolve()
-    ensure_practice_repo_clean(repo_root)
+    ensure_clean(repo_root, target)
     base_commit = get_head_commit(repo_root)
 
     pb_path = (
-        playbook_path or (repo_root / "kit" / "skills" / "developer-playbook" / "SKILL.md")
+        playbook_path or (repo_root / "pipeline" / "skills" / "developer-playbook" / "SKILL.md")
     ).resolve()
     pb_bytes = pb_path.read_bytes()
     pb_hash = sha256_bytes(pb_bytes)
 
     run_id = generate_run_id()
-    run_dir = repo_root / "results" / "developer" / run_id
+    run_dir = repo_root / "pipeline-runs" / "developer" / run_id
     run_dir.mkdir(parents=True, exist_ok=True)
 
     state: dict[str, Any] = {
         "run_id": run_id,
         "status": "STARTING",
         "mode": "quick" if quick else "planned",
+        "target": target,
         "runtime": adapter.runtime_name,
         "cli_version": adapter.get_cli_version(),
         "model": adapter.model,
@@ -255,22 +287,17 @@ def run_pipeline_start(
         plan_work = tmp_root / "plan_work"
         an_work = tmp_root / "analyzer_work"
         meta_dir = tmp_root / "meta"
-        create_temp_practice_git_repo(repo_root / "practice-repo", plan_work)
-        create_temp_practice_git_repo(repo_root / "practice-repo", an_work)
+        base_copy = tmp_root / "base"
+        export_workspace(repo_root, base_commit, base_copy, target)
+        create_temp_practice_git_repo(base_copy, plan_work)
+        create_temp_practice_git_repo(base_copy, an_work)
 
         planner_sid = str(uuid.uuid4())
         analyzer_sid = str(uuid.uuid4())
         try:
-            planner_prompt = (
-                "Inspect the Mini-ROLL codebase in the current working directory and produce a "
-                "complete task specification and implementation plan for this request:\n\n"
-                f"{user_request}\n\n"
-                "Include tests/test_mini_roll.py (or a new file under tests/) in scope_paths "
-                "so the Developer writes direct tests."
-            )
             p_res = adapter.run_role(
                 role="planner",
-                prompt=planner_prompt,
+                prompt=planner_prompt(user_request, target),
                 work_dir=plan_work,
                 session_meta_dir=meta_dir / "planner",
                 session_id=planner_sid,
@@ -279,12 +306,12 @@ def run_pipeline_start(
                 validator=validate_task_plan,
                 extra_deny_paths=[an_work],
             )
-            _record_call(state, p_res, max_task_usd)
+            _record_call(run_dir, state, p_res, max_task_usd)
             assert p_res.structured is not None
             task_plan = p_res.structured
 
             an_prompt = (
-                "Check this task specification and plan against the Mini-ROLL workspace. "
+                "Check this task specification and plan against the workspace. "
                 "Flag ONLY genuine blockers:\n\n"
                 f"{json.dumps(task_plan, indent=2)}"
             )
@@ -299,7 +326,7 @@ def run_pipeline_start(
                 validator=validate_analyzer_output,
                 extra_deny_paths=[plan_work],
             )
-            _record_call(state, a_res, max_task_usd)
+            _record_call(run_dir, state, a_res, max_task_usd)
             assert a_res.structured is not None
             analyzer_out = a_res.structured
 
@@ -321,7 +348,7 @@ def run_pipeline_start(
                     validator=validate_task_plan,
                     extra_deny_paths=[an_work],
                 )
-                _record_call(state, p_fix, max_task_usd)
+                _record_call(run_dir, state, p_fix, max_task_usd)
                 assert p_fix.structured is not None
                 task_plan = p_fix.structured
 
@@ -340,12 +367,13 @@ def run_pipeline_start(
                     validator=validate_analyzer_output,
                     extra_deny_paths=[plan_work],
                 )
-                _record_call(state, a_fix, max_task_usd)
+                _record_call(run_dir, state, a_fix, max_task_usd)
                 assert a_fix.structured is not None
                 analyzer_out = a_fix.structured
         except RuntimeStoppedError as exc:
             return _finalize_stopped(
-                repo_root, run_dir, state, str(exc), add_script_finding=True
+                adapter, repo_root, run_dir, state, str(exc),
+                add_script_finding=_developer_failed(exc),
             )
         finally:
             adapter.cleanup_session_transcript(plan_work)
@@ -360,6 +388,7 @@ def run_pipeline_start(
     if not auto_approve:
         state["status"] = "WAITING_FOR_GO"
         save_run_state(run_dir, state)
+        update_review_doc(repo_root)
         return state
 
     return _execute_build_phase(
@@ -382,7 +411,7 @@ def run_pipeline_continue(
 ) -> dict[str, Any]:
     """Resume a paused pipeline run after a Manager `--yes` or `--no` decision."""
     repo_root = repo_root.resolve()
-    run_dir = repo_root / "results" / "developer" / run_id
+    run_dir = repo_root / "pipeline-runs" / "developer" / run_id
     state_file = run_dir / "state.json"
     if not state_file.is_file():
         raise FileNotFoundError(f"Unknown run_id '{run_id}' (missing {state_file})")
@@ -392,7 +421,7 @@ def run_pipeline_continue(
 
     if status == "WAITING_FOR_GO":
         if not decision_yes:
-            return _finalize_stopped(repo_root, run_dir, state, "manager_no_go")
+            return _finalize_stopped(adapter, repo_root, run_dir, state, "manager_no_go")
         task_plan = validate_task_plan(
             json.loads((run_dir / "task.json").read_text(encoding="utf-8"))
         )
@@ -428,7 +457,7 @@ def _execute_build_phase(
     state: dict[str, Any],
     task_plan: dict[str, Any],
     adapter: Any,
-    playbook_text: str,
+    playbook_text: str | None,
     max_task_usd: float,
 ) -> dict[str, Any]:
     state["status"] = "RUNNING"
@@ -437,7 +466,10 @@ def _execute_build_phase(
     with tempfile.TemporaryDirectory() as tmp:
         tmp_root = Path(tmp)
         base_practice = tmp_root / "base_practice"
-        export_practice_repo_at_commit(repo_root, state["base_commit"], base_practice)
+        target = state.get("target", "practice")
+        export_workspace(repo_root, state["base_commit"], base_practice, target)
+        if target == "repo":
+            playbook_text = None  # the playbook is about Mini-ROLL
 
         dev_work = tmp_root / "dev_work"
         create_temp_practice_git_repo(base_practice, dev_work)
@@ -452,12 +484,7 @@ def _execute_build_phase(
                 state["tries"] = attempt
                 is_resume = attempt > 1
                 if not is_resume:
-                    dev_prompt = (
-                        "Implement the following approved task specification and plan in the "
-                        "current Mini-ROLL workspace. Stay strictly within scope_paths and run "
-                        "pytest and ruff check . before finishing:\n\n"
-                        f"{json.dumps(task_plan, indent=2)}"
-                    )
+                    dev_prompt = developer_prompt(task_plan, target)
                 else:
                     dev_prompt = (
                         f"Fix attempt {attempt}/{MAX_FIX_TRIES}. Resolve every reported issue "
@@ -474,7 +501,7 @@ def _execute_build_phase(
                     resume=is_resume,
                     playbook_text=playbook_text,
                 )
-                _record_call(state, d_res, max_task_usd)
+                _record_call(run_dir, state, d_res, max_task_usd)
 
                 # 1. Zero-token script checks (tests, base tests, ruff, scope)
                 check = run_script_checks(
@@ -482,10 +509,11 @@ def _execute_build_phase(
                     base_practice_dir=base_practice,
                     scope_paths=task_plan["scope_paths"],
                     expected_test_changes=task_plan.get("expected_test_changes", []),
+                    target=target,
                 )
                 last_diff = check.diff_text
                 state["modified_existing_tests"] = check.modified_existing_tests
-                (run_dir / "diff.patch").write_text(last_diff, encoding="utf-8")
+                (run_dir / "diff.patch").write_bytes(last_diff.encode("utf-8", "surrogateescape"))
 
                 if not check.passed:
                     for iss in check.issues:
@@ -497,16 +525,10 @@ def _execute_build_phase(
                 # 2. Reviewer on a fresh throwaway copy (cannot touch dev_work)
                 rev_work = tmp_root / f"rev_work_{attempt}"
                 materialize_throwaway_copy(base_practice, last_diff, rev_work)
-                rev_prompt = (
-                    "Review the workspace changes against this task specification and diff. "
-                    "Return passed=true with issues=[] only if every criterion is satisfied:\n\n"
-                    f"## Task Specification\n{json.dumps(task_plan, indent=2)}\n\n"
-                    f"## Unified Diff\n```diff\n{last_diff[:16000]}\n```"
-                )
                 try:
                     r_res = adapter.run_role(
                         role="reviewer",
-                        prompt=rev_prompt,
+                        prompt=reviewer_prompt(task_plan, last_diff),
                         work_dir=rev_work,
                         session_meta_dir=meta_dir / f"reviewer_{attempt}",
                         resume=False,
@@ -518,7 +540,7 @@ def _execute_build_phase(
                     adapter.cleanup_session_transcript(rev_work)
                     shutil.rmtree(rev_work, ignore_errors=True)
 
-                _record_call(state, r_res, max_task_usd)
+                _record_call(run_dir, state, r_res, max_task_usd)
                 assert r_res.structured is not None
                 if not r_res.structured["passed"]:
                     rev_issues = r_res.structured["issues"]
@@ -531,18 +553,10 @@ def _execute_build_phase(
                 # 3. Tester on a fresh throwaway copy (starts real server + HTTP/Playwright checks)
                 test_work = tmp_root / f"test_work_{attempt}"
                 materialize_throwaway_copy(base_practice, last_diff, test_work)
-                tester_prompt = (
-                    "Exercise the running Mini-ROLL application in this throwaway workspace as a "
-                    "real user against every acceptance criterion (start "
-                    "`python -m mini_roll.server --port <ephemeral>` in background, test via HTTP "
-                    "and Playwright Chrome with `--no-sandbox` when ui_check_required is true, "
-                    "then stop the server). Do NOT edit any workspace files:\n\n"
-                    f"{json.dumps(task_plan, indent=2)}"
-                )
                 try:
                     t_res = adapter.run_role(
                         role="tester",
-                        prompt=tester_prompt,
+                        prompt=tester_prompt(task_plan, target),
                         work_dir=test_work,
                         session_meta_dir=meta_dir / f"tester_{attempt}",
                         resume=False,
@@ -554,7 +568,7 @@ def _execute_build_phase(
                     adapter.cleanup_session_transcript(test_work)
                     shutil.rmtree(test_work, ignore_errors=True)
 
-                _record_call(state, t_res, max_task_usd)
+                _record_call(run_dir, state, t_res, max_task_usd)
                 assert t_res.structured is not None
                 if not t_res.structured["passed"]:
                     t_issues = t_res.structured["issues"]
@@ -572,14 +586,16 @@ def _execute_build_phase(
                     branch_name=branch_name,
                     diff_text=last_diff,
                     task_title=task_plan["title"],
+                    target=target,
                 )
                 state["status"] = "DONE"
                 state["branch"] = branch_name
                 save_run_state(run_dir, state)
-                _notify_improvement_trigger(repo_root, run_dir, state)
+                _notify_improvement_trigger(repo_root, run_dir, state, adapter)
                 return state
 
             return _finalize_stopped(
+                adapter,
                 repo_root,
                 run_dir,
                 state,
@@ -587,7 +603,8 @@ def _execute_build_phase(
             )
         except RuntimeStoppedError as exc:
             return _finalize_stopped(
-                repo_root, run_dir, state, str(exc), add_script_finding=True
+                adapter, repo_root, run_dir, state, str(exc),
+                add_script_finding=_developer_failed(exc),
             )
         finally:
             adapter.cleanup_session_transcript(dev_work)
@@ -616,6 +633,12 @@ def main() -> int:
     parser.add_argument("--runtime", choices=["claude", "copilot"], default="claude")
     parser.add_argument("--model", default=None, help="Pinned model ID override.")
     parser.add_argument("--quick", action="store_true", help="Skip Planner and Analyzer.")
+    parser.add_argument(
+        "--target",
+        choices=["practice", "repo"],
+        default="practice",
+        help="practice: the Mini-ROLL app. repo: the pipeline's own code.",
+    )
     parser.add_argument("--goal", default=None, help="Task goal text for planned mode.")
     parser.add_argument("--task", type=Path, default=None, help="Path to task JSON file.")
     parser.add_argument(
@@ -637,12 +660,12 @@ def main() -> int:
         if not args.yes and not args.no:
             parser.error("--continue requires either --yes or --no")
         saved = json.loads(
-            (ROOT / "results" / "developer" / args.continue_run_id / "state.json").read_text(
+            (ROOT / "pipeline-runs" / "developer" / args.continue_run_id / "state.json").read_text(
                 encoding="utf-8"
             )
         )
         adapter = build_adapter(
-            args.runtime if "--runtime" in " ".join(os.sys.argv) else saved["runtime"],
+            args.runtime if "--runtime" in " ".join(sys.argv) else saved["runtime"],
             args.model or saved["model"],
             args.session_budget_usd,
         )
@@ -663,14 +686,26 @@ def main() -> int:
             task_file=args.task,
             auto_approve=args.auto_approve,
             max_task_usd=args.max_task_usd,
+            target=args.target,
         )
 
     run_id = result["run_id"]
-    run_dir = ROOT / "results" / "developer" / run_id
+    run_dir = ROOT / "pipeline-runs" / "developer" / run_id
     print(f"Run ID:  {run_id}")
     print(f"Status:  {result['status']}")
     print(f"Runtime: {result['runtime']} ({result['model']})")
     print(f"Cost:    ${result['total_cost_usd']:.4f} | Calls: {len(result['calls'])}")
+    if result.get("improvement_error"):
+        print(f"Improve: could not start a round: {result['improvement_error']}")
+    round_state = result.get("improvement_round") or result
+    if round_state["status"] == "WAITING_FOR_LOCK":
+        print(f"Improve: check the drafts in {', '.join(round_state['drafts'])}")
+        print("         move each into pipeline-checks/developer/cases/case_<run-id>, run")
+        print("         tools/checksum.py --write pipeline-checks/developer, commit, then:")
+        print(f"         python3 tools/pipeline.py --continue {round_state['run_id']} --yes")
+    elif round_state["status"] == "WAITING_FOR_APPROVAL":
+        print(f"Improve: {round_state['improvement_proposal']['summary']}")
+        print(f"         python3 tools/pipeline.py --continue {round_state['run_id']} --yes|--no")
     if result["status"] == "WAITING_FOR_GO":
         print(f"Plan:    {run_dir / 'plan.md'}")
         print(f"Task:    {run_dir / 'task.json'}")
@@ -685,6 +720,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    import os
-
     raise SystemExit(main())

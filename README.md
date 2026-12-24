@@ -8,26 +8,26 @@ A multi-agent software delivery and self-improvement pipeline across **Claude Co
 
 ## Roles & Entry Skill
 
-| Role | Canonical File (`kit/`) | Purpose |
+| Role | Canonical File (`pipeline/`) | Purpose |
 |---|---|---|
-| **Planner** | `kit/agents/axon-planner.md` | Writes task plan, acceptance criteria, and drafted past-task hidden tests |
-| **Analyzer** | `kit/agents/axon-analyzer.md` | Checks the plan for blockers before Manager GO |
-| **Developer** | `kit/agents/axon-developer.md` + `kit/skills/developer-playbook/SKILL.md` | Implements and fixes code in `practice-repo/`; its playbook is the skill improved over time |
-| **Reviewer** | `kit/agents/axon-reviewer.md` *(locked)* | Strictly read-only acceptance reviewer and blind replay grader |
-| **Tester** | `kit/agents/axon-tester.md` | Browser & HTTP acceptance tester via headless Chrome Playwright (`--no-sandbox`) |
-| **Advisor** | `kit/agents/axon-advisor.md` | Proposes one generalizable edit to a candidate copy of `developer-playbook/SKILL.md` |
-| **Manager** | Human operator | Approves plans (GO), merges task branches, locks exams, approves/rejects playbook upgrades |
-| **`/pipeline`** | `kit/skills/pipeline/SKILL.md` | Entry command that starts or continues `tools/pipeline.py` |
+| **Planner** | `pipeline/agents/pipeline-planner.md` | Writes task plan, acceptance criteria, and drafted past-task hidden tests |
+| **Analyzer** | `pipeline/agents/pipeline-analyzer.md` | Checks the plan for blockers before Manager GO |
+| **Developer** | `pipeline/agents/pipeline-developer.md` + `pipeline/skills/developer-playbook/SKILL.md` | Implements and fixes code in `practice-repo/`; its playbook is the skill improved over time |
+| **Reviewer** | `pipeline/agents/pipeline-reviewer.md` *(locked)* | Strictly read-only acceptance reviewer and blind replay grader |
+| **Tester** | `pipeline/agents/pipeline-tester.md` | Browser & HTTP acceptance tester via headless Chrome Playwright (`--no-sandbox`) |
+| **Advisor** | `pipeline/agents/pipeline-advisor.md` | Proposes one generalizable edit to a candidate copy of `developer-playbook/SKILL.md` |
+| **Manager** | Human operator | Approves plans (GO), merges task branches, locks checks, approves/rejects playbook upgrades |
+| **`/pipeline`** | `pipeline/skills/pipeline/SKILL.md` | Entry command that starts or continues `tools/pipeline.py` |
 
 ## Repository Layout
 
-- `kit/` — single canonical source for `agents/` and `skills/` (synced to `.claude/` and `.github/` with per-runtime frontmatter by `tools/sync_runtimes.py`)
+- `pipeline/` — single canonical source for `agents/` and `skills/` (synced to `.claude/` and `.github/` with per-runtime frontmatter by `tools/sync_runtimes.py`)
 - `practice-repo/` — synthetic Python target app (**Mini-ROLL**, 100% synthetic data)
-- `exams/developer/` — locked 20-task benchmark (`14` train in `cases/`, `6` unseen in `holdout/`, `10` Reviewer/Tester examples in `calibration/`, `120` files locked in `CHECKSUMS`)
-- `results/developer/` — per-run state, diffs, findings, calibration, baseline, noise-check, and M3 rehearsal reports
-- `rejected/developer.md` — history of rejected Advisor playbook proposals
-- `tools/` — zero-token Python & Node scripts (`pipeline.py`, `replay.py`, `improve.py`, `runtimes.py`, `sandbox_profile.py`, `workspace_checks.py`, `schemas.py`, `sync_runtimes.py`, `checksum.py`, `md2html.mjs`)
-- `tests/` — 29 unit and sandbox-integration tests covering every script and hook
+- `pipeline-checks/developer/` — locked 20-task benchmark (`14` train in `cases/`, `6` unseen in `holdout/`, `10` Reviewer/Tester examples in `calibration/`, `120` files locked in `CHECKSUMS`)
+- `pipeline-runs/developer/` — per-run state, diffs, findings, calibration, baseline, noise-check, and M3 rehearsal reports
+- `pipeline-rejected-changes/developer.md` — history of rejected Advisor playbook proposals
+- `tools/` — zero-token Python & Node scripts (`pipeline.py`, `replay.py`, `improve.py`, `runtimes.py`, `sandbox_profile.py`, `egress_proxy.py`, `prompts.py`, `interpreter.py`, `workspace_checks.py`, `schemas.py`, `sync_runtimes.py`, `checksum.py`, `md2html.mjs`)
+- `tests/` — unit and sandbox-integration tests for the scripts, the hook and the chat page layout
 
 ## Core Commands
 
@@ -42,9 +42,9 @@ $PY tools/pipeline.py --continue <run-id> --yes
 # 2. Run a --quick fix from a task JSON spec (or select --runtime copilot)
 $PY tools/pipeline.py --quick --task path/to/task.json
 
-# 3. Verify exam locks, answer isolation, calibration, baseline, or candidate comparison
-$PY tools/checksum.py --verify exams/developer
-$PY tools/replay.py --validate-exams
+# 3. Verify check locks, answer isolation, calibration, baseline, or candidate comparison
+$PY tools/checksum.py --verify pipeline-checks/developer
+$PY tools/replay.py --validate-checks
 $PY tools/replay.py --prove-isolation
 $PY tools/replay.py --runtime claude --calibrate
 $PY tools/replay.py --runtime claude --baseline --runs 1

@@ -6,12 +6,14 @@ import json
 import os
 import shutil
 import subprocess
+import tempfile
 import uuid
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from tools.egress_proxy import CLAUDE_HOSTS, COPILOT_HOSTS, EgressProxy
 from tools.sandbox_profile import build_sbpl_profile, claude_project_slug, run_sandboxed
 from tools.schemas import SchemaValidationError, extract_json_object
 from tools.sync_runtimes import render_agent_markdown
@@ -22,6 +24,42 @@ DEFAULT_COPILOT_MODEL = "claude-sonnet-4.5"
 
 class RuntimeStoppedError(RuntimeError):
     """Raised when a session hits budget, timeout, auth missing, crash, or unreadable output."""
+
+
+class InfraError(RuntimeStoppedError):
+    """The session could not run (login, CLI, provider). Not the agent's failure."""
+
+
+INFRA_MARKERS = (
+    "not logged in",
+    "please run /login",
+    "authentication",
+    "api error",
+    "overloaded",
+    "rate limit",
+    "connection error",
+)
+
+
+def _upstream_proxy() -> str | None:
+    return os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy")
+
+
+def _refuse_links(root: Path, path: Path) -> None:
+    """The session can write under `root`; the host must not follow a link planted there."""
+    for part in (path, *path.parents):
+        if part.is_symlink():
+            raise RuntimeStoppedError(f"planted_symlink: {part.name}")
+        if part == root:
+            return
+
+
+def _session_scratch(session_meta_dir: Path) -> dict[str, str]:
+    tmp = session_meta_dir / "tmp"
+    _refuse_links(session_meta_dir, tmp)
+    tmp.mkdir(parents=True, exist_ok=True)
+    real = str(tmp.resolve())
+    return {"TMPDIR": real, "CLAUDE_CODE_TMPDIR": real}
 
 
 @dataclass
@@ -71,7 +109,7 @@ def strip_frontmatter(md_text: str) -> str:
 
 
 def load_canonical_agent_markdown(project_root: Path, role: str) -> str:
-    path = project_root / "kit" / "agents" / f"axon-{role}.md"
+    path = project_root / "pipeline" / "agents" / f"pipeline-{role}.md"
     if not path.is_file():
         raise FileNotFoundError(f"Missing canonical agent file: {path}")
     return path.read_text(encoding="utf-8")
@@ -171,17 +209,20 @@ class ClaudeAdapter:
     ) -> AgentCallResult:
         sid = session_id or str(uuid.uuid4())
         session_meta_dir.mkdir(parents=True, exist_ok=True)
-        profile_path = session_meta_dir / f"{role}-{sid[:8]}.sb"
+        host_only = tempfile.TemporaryDirectory()
+        profile_path = Path(host_only.name) / f"{role}.sb"
         profile_path.write_text(
             build_sbpl_profile(
                 project_root=self.project_root,
                 work_dir=work_dir,
                 extra_deny_paths=extra_deny_paths,
+                write_dirs=[session_meta_dir],
+                session_id=sid,
             ),
             encoding="utf-8",
         )
 
-        extra_env: dict[str, str] = {}
+        extra_env = _session_scratch(session_meta_dir)
         if os.environ.get("CLAUDE_CODE_OAUTH_TOKEN") or os.environ.get("ANTHROPIC_API_KEY"):
             cfg_dir = session_meta_dir / "claude_config"
             cfg_dir.mkdir(parents=True, exist_ok=True)
@@ -197,19 +238,20 @@ class ClaudeAdapter:
         )
 
         try:
-            proc = run_sandboxed(
-                profile_path=profile_path,
-                cwd=work_dir,
-                cmd=cmd,
-                extra_env=extra_env,
-                timeout_sec=self.timeout_sec,
-            )
+            with EgressProxy(CLAUDE_HOSTS, _upstream_proxy()) as proxy:
+                proc = run_sandboxed(
+                    profile_path=profile_path,
+                    cwd=work_dir,
+                    cmd=cmd,
+                    extra_env={**extra_env, **proxy.env()},
+                    timeout_sec=self.timeout_sec,
+                )
         except subprocess.TimeoutExpired as exc:
             raise RuntimeStoppedError(f"timeout: {role} exceeded {self.timeout_sec}s") from exc
 
         raw_lines = [ln for ln in proc.stdout.strip().splitlines() if ln.strip()]
         if not raw_lines:
-            raise RuntimeStoppedError(
+            raise InfraError(
                 f"crash_or_empty_output ({role}, rc={proc.returncode}): {proc.stderr[:400]}"
             )
         try:
@@ -218,9 +260,10 @@ class ClaudeAdapter:
             raise RuntimeStoppedError(f"unreadable_cli_json ({role}): {exc}") from exc
 
         if envelope.get("is_error"):
-            raise RuntimeStoppedError(
-                f"agent_error ({role}): {envelope.get('result') or envelope.get('subtype')}"
-            )
+            detail = str(envelope.get("result") or envelope.get("subtype"))
+            infra = any(marker in detail.lower() for marker in INFRA_MARKERS)
+            error = InfraError if infra else RuntimeStoppedError
+            raise error(f"agent_error ({role}): {detail}")
         if envelope.get("subtype") == "error_max_budget_usd":
             raise RuntimeStoppedError(f"budget_exceeded ({role}): cap ${self.budget_usd:.2f}")
 
@@ -263,6 +306,8 @@ class ClaudeAdapter:
         )
 
     def cleanup_session_transcript(self, work_dir: Path) -> None:
+        if work_dir.is_symlink():
+            return  # the slug of a planted link would name someone else's transcripts
         slug = claude_project_slug(work_dir)
         transcript_dir = Path.home() / ".claude" / "projects" / slug
         if transcript_dir.is_dir():
@@ -321,8 +366,10 @@ class CopilotAdapter:
         rendered = render_agent_markdown(raw_agent, "copilot")
         if playbook_text:
             rendered = f"{rendered}\n\n## Injected Playbook\n{playbook_text.strip()}\n"
-        agent_name = f"axon-{role}"
-        (agents_dir / f"{agent_name}.agent.md").write_text(rendered, encoding="utf-8")
+        agent_name = f"pipeline-{role}"
+        agent_file = agents_dir / f"{agent_name}.agent.md"
+        _refuse_links(session_meta_dir, agent_file)
+        agent_file.write_text(rendered, encoding="utf-8")
 
         usage_file = session_meta_dir / f"usage-{role}-{uuid.uuid4().hex[:6]}.json"
         avail_tools, allow_tools, deny_tools = COPILOT_ROLE_TOOLS[role]
@@ -390,30 +437,34 @@ class CopilotAdapter:
             playbook_text=playbook_text,
             session_meta_dir=session_meta_dir,
         )
-        profile_path = session_meta_dir / f"copilot-{role}-{sid[:8]}.sb"
+        host_only = tempfile.TemporaryDirectory()
+        profile_path = Path(host_only.name) / f"copilot-{role}.sb"
         profile_path.write_text(
             build_sbpl_profile(
                 project_root=self.project_root,
                 work_dir=work_dir,
                 extra_deny_paths=extra_deny_paths,
+                write_dirs=[session_meta_dir],
             ),
             encoding="utf-8",
         )
 
+        extra_env.update(_session_scratch(session_meta_dir))
         try:
-            proc = run_sandboxed(
-                profile_path=profile_path,
-                cwd=work_dir,
-                cmd=cmd,
-                extra_env=extra_env,
-                timeout_sec=self.timeout_sec,
-            )
+            with EgressProxy(COPILOT_HOSTS, _upstream_proxy()) as proxy:
+                proc = run_sandboxed(
+                    profile_path=profile_path,
+                    cwd=work_dir,
+                    cmd=cmd,
+                    extra_env={**extra_env, **proxy.env()},
+                    timeout_sec=self.timeout_sec,
+                )
         except subprocess.TimeoutExpired as exc:
             raise RuntimeStoppedError(f"timeout: {role} exceeded {self.timeout_sec}s") from exc
 
         combined = f"{proc.stdout}\n{proc.stderr}"
         if "To authenticate" in combined or "Not logged in" in combined:
-            raise RuntimeStoppedError(
+            raise InfraError(
                 "copilot_not_authenticated: Run `copilot` -> `/login` and set COPILOT_GITHUB_TOKEN."
             )
         if proc.returncode != 0:

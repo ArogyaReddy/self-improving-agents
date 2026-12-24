@@ -4,24 +4,27 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Mini-ROLL Conversational Payroll</title>
+  <link rel="icon" href="data:," />
   <style>
+    *, *::before, *::after { box-sizing: border-box; }
     body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; max-width: 880px; margin: 2rem auto; padding: 0 1rem; color: #1f2328; background: #f6f8fa; }
-    header { display: flex; justify-content: space-between; align-items: center; background: #ffffff; padding: 1rem 1.25rem; border: 1px solid #d0d7de; border-radius: 8px; margin-bottom: 1rem; }
+    header { display: flex; flex-wrap: wrap; gap: 0.75rem; justify-content: space-between; align-items: center; background: #ffffff; padding: 1rem 1.25rem; border: 1px solid #d0d7de; border-radius: 8px; margin-bottom: 1rem; }
     h1 { font-size: 1.2rem; margin: 0; }
     .badge { font-size: 0.85rem; color: #57606a; }
     .layout { display: grid; grid-template-columns: 2fr 1fr; gap: 1rem; }
-    .card { background: #ffffff; border: 1px solid #d0d7de; border-radius: 8px; padding: 1rem; }
+    .card { background: #ffffff; border: 1px solid #d0d7de; border-radius: 8px; padding: 1rem; min-width: 0; overflow-wrap: anywhere; }
     #pending-banner { display: none; background: #fff8c5; border: 1px solid #d4a72c; border-radius: 6px; padding: 0.5rem 0.75rem; margin-bottom: 0.75rem; font-size: 0.9rem; }
     #chat-log { min-height: 280px; max-height: 420px; overflow-y: auto; display: flex; flex-direction: column; gap: 0.6rem; margin-bottom: 0.75rem; }
     .msg { padding: 0.6rem 0.8rem; border-radius: 6px; white-space: pre-wrap; line-height: 1.4; font-size: 0.92rem; }
     .msg-user { align-self: flex-end; background: #ddf4ff; border: 1px solid #54aeff; }
     .msg-assistant { align-self: flex-start; background: #f6f8fa; border: 1px solid #d0d7de; }
     form { display: flex; gap: 0.5rem; }
-    input[type="text"] { flex: 1; padding: 0.55rem 0.75rem; border: 1px solid #d0d7de; border-radius: 6px; font-size: 0.95rem; }
+    input[type="text"] { flex: 1; min-width: 0; padding: 0.55rem 0.75rem; border: 1px solid #d0d7de; border-radius: 6px; font-size: 0.95rem; }
     button { padding: 0.55rem 0.95rem; border: 1px solid #1f883d; background: #1f883d; color: #fff; border-radius: 6px; cursor: pointer; font-weight: 600; }
     button.secondary { background: #ffffff; color: #24292f; border-color: #d0d7de; }
     #events-list, #employees-list { list-style: none; padding: 0; margin: 0.5rem 0 0; font-size: 0.85rem; }
     #events-list li, #employees-list li { padding: 0.35rem 0; border-bottom: 1px solid #eaeef2; }
+    @media (max-width: 600px) { .layout { grid-template-columns: minmax(0, 1fr); } }
   </style>
 </head>
 <body>

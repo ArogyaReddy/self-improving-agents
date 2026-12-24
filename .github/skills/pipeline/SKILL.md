@@ -23,10 +23,10 @@ Run `python3 tools/pipeline.py` using Bash with the arguments the user supplied:
   ```bash
   python3 tools/pipeline.py --runtime copilot --goal "<user request>"
   ```
-- **Resume after a Manager checkpoint (GO, exam lock, or playbook approval):**
+- **Resume after a Manager checkpoint (GO, check lock, or playbook approval):**
   ```bash
   python3 tools/pipeline.py --continue <run-id> --yes
   python3 tools/pipeline.py --continue <run-id> --no
   ```
 
-Relay the script's summary, artifact paths under `results/developer/<run-id>/`, and the exact `--continue` command back to the user without waiting on interactive stdin.
+Relay the script's summary, artifact paths under `pipeline-runs/developer/<run-id>/`, and the exact `--continue` command back to the user without waiting on interactive stdin.

@@ -105,14 +105,14 @@ class SchemaAndRuntimeAdapterTests(unittest.TestCase):
                 session_meta_dir=meta_dir,
             )
             copilot_home = Path(env["COPILOT_HOME"])
-            agent_file = copilot_home / "agents" / "axon-reviewer.agent.md"
+            agent_file = copilot_home / "agents" / "pipeline-reviewer.agent.md"
             self.assertTrue(agent_file.is_file())
             agent_content = agent_file.read_text(encoding="utf-8")
             self.assertIn("tools: [read, search]", agent_content)
             self.assertIn("strict-tools-list: true", agent_content)
 
             joined = " ".join(cmd)
-            self.assertIn("--agent axon-reviewer", joined)
+            self.assertIn("--agent pipeline-reviewer", joined)
             self.assertIn("--no-custom-instructions", cmd)
             self.assertIn("--disable-builtin-mcps", cmd)
             self.assertIn("--excluded-tools=store_memory,vote_memory", cmd)

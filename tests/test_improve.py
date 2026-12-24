@@ -26,12 +26,13 @@ ROOT = Path(__file__).resolve().parents[1]
 def setup_improve_repo(tmp_dir: Path) -> tuple[Path, str]:
     repo = tmp_dir / "repo"
     repo.mkdir(parents=True)
-    shutil.copytree(ROOT / "kit", repo / "kit")
+    shutil.copytree(ROOT / "pipeline", repo / "pipeline")
     shutil.copytree(ROOT / "practice-repo", repo / "practice-repo")
-    (repo / "results" / "developer").mkdir(parents=True)
-    (repo / "rejected").mkdir(parents=True)
-    shutil.copy2(ROOT / "rejected" / "developer.md", repo / "rejected" / "developer.md")
-    (repo / "exams" / "developer" / "cases").mkdir(parents=True)
+    (repo / "pipeline-runs" / "developer").mkdir(parents=True)
+    (repo / "pipeline-rejected-changes").mkdir(parents=True)
+    log = "pipeline-rejected-changes/developer.md"
+    shutil.copy2(ROOT / log, repo / log)
+    (repo / "pipeline-checks" / "developer" / "cases").mkdir(parents=True)
 
     subprocess.run(["git", "init", "-q", "-b", "main"], cwd=repo, check=True)
     subprocess.run(["git", "config", "user.email", "t@local"], cwd=repo, check=True)
@@ -39,7 +40,7 @@ def setup_improve_repo(tmp_dir: Path) -> tuple[Path, str]:
     subprocess.run(["git", "add", "."], cwd=repo, check=True)
     subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=repo, check=True)
 
-    pb_bytes = (repo / "kit" / "skills" / "developer-playbook" / "SKILL.md").read_bytes()
+    pb_bytes = (repo / "pipeline" / "skills" / "developer-playbook" / "SKILL.md").read_bytes()
     pb_hash = hashlib.sha256(pb_bytes).hexdigest()
     return repo, pb_hash
 
@@ -52,7 +53,7 @@ def write_fake_run(
     status: str = "DONE",
     has_diff: bool = True,
 ) -> Path:
-    rdir = repo / "results" / "developer" / run_id
+    rdir = repo / "pipeline-runs" / "developer" / run_id
     rdir.mkdir(parents=True, exist_ok=True)
     findings = [{"kind": k, "message": f"issue {k}", "location": "engine.py"} for k in kinds]
     state = {
@@ -94,7 +95,7 @@ class ImproveLoopTests(unittest.TestCase):
             self.assertEqual(len(t2["trigger_runs"]), 3)
 
             # Recording a completed advisor round resets counts for runs up to that round
-            rounds_file = repo / "results" / "developer" / "advisor-rounds.json"
+            rounds_file = repo / "pipeline-runs" / "developer" / "advisor-rounds.json"
             rounds_file.write_text(
                 json.dumps(
                     [
@@ -187,7 +188,8 @@ class ImproveLoopTests(unittest.TestCase):
                 regressions=[],
                 why="train_score_not_up",
             )
-            rej_md = (repo / "rejected" / "developer.md").read_text(encoding="utf-8")
+            log = repo / "pipeline-rejected-changes" / "developer.md"
+            rej_md = log.read_text(encoding="utf-8")
             self.assertIn("Add conversation snapshot refresh rule", rej_md)
 
             # Test approval commit + runtime sync
@@ -198,9 +200,8 @@ class ImproveLoopTests(unittest.TestCase):
                 score_note="train 4/5 -> 5/5 (M3 rehearsal)",
             )
             self.assertTrue(len(commit_sha) >= 7)
-            live_text = (repo / "kit" / "skills" / "developer-playbook" / "SKILL.md").read_text(
-                encoding="utf-8"
-            )
+            skill = Path("skills") / "developer-playbook" / "SKILL.md"
+            live_text = (repo / "pipeline" / skill).read_text(encoding="utf-8")
             self.assertIn("Refresh Conversation Snapshots", live_text)
             claude_synced = (
                 repo / ".claude" / "skills" / "developer-playbook" / "SKILL.md"

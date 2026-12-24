@@ -25,9 +25,9 @@ class SyncRuntimesTests(unittest.TestCase):
     def test_fails_when_kit_has_zero_files(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
-            (repo / "kit" / "agents").mkdir(parents=True)
-            (repo / "kit" / "skills").mkdir(parents=True)
-            (repo / "kit" / "agents" / ".gitkeep").write_text("", encoding="utf-8")
+            (repo / "pipeline" / "agents").mkdir(parents=True)
+            (repo / "pipeline" / "skills").mkdir(parents=True)
+            (repo / "pipeline" / "agents" / ".gitkeep").write_text("", encoding="utf-8")
 
             sync_res = run_sync(repo)
             self.assertEqual(sync_res.returncode, 1, "Sync must exit 1 when kit has 0 files")
@@ -38,11 +38,13 @@ class SyncRuntimesTests(unittest.TestCase):
     def test_syncs_agents_and_skills_and_passes_check(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
-            (repo / "kit" / "agents").mkdir(parents=True)
-            (repo / "kit" / "skills" / "developer-playbook").mkdir(parents=True)
+            (repo / "pipeline" / "agents").mkdir(parents=True)
+            (repo / "pipeline" / "skills" / "developer-playbook").mkdir(parents=True)
 
-            (repo / "kit" / "agents" / "axon-developer.md").write_text("# Dev\n", encoding="utf-8")
-            (repo / "kit" / "skills" / "developer-playbook" / "SKILL.md").write_text(
+            (repo / "pipeline" / "agents" / "pipeline-developer.md").write_text(
+                "# Dev\n", encoding="utf-8"
+            )
+            (repo / "pipeline" / "skills" / "developer-playbook" / "SKILL.md").write_text(
                 "# Playbook\n", encoding="utf-8"
             )
 
@@ -53,11 +55,11 @@ class SyncRuntimesTests(unittest.TestCase):
             res = run_sync(repo)
             self.assertEqual(res.returncode, 0, res.stderr)
             self.assertEqual(
-                (repo / ".claude" / "agents" / "axon-developer.md").read_text(encoding="utf-8"),
+                (repo / ".claude" / "agents" / "pipeline-developer.md").read_text(encoding="utf-8"),
                 "# Dev\n",
             )
             self.assertEqual(
-                (repo / ".github" / "agents" / "axon-developer.agent.md").read_text(
+                (repo / ".github" / "agents" / "pipeline-developer.agent.md").read_text(
                     encoding="utf-8"
                 ),
                 "# Dev\n",
@@ -81,8 +83,10 @@ class SyncRuntimesTests(unittest.TestCase):
     def test_detects_and_removes_orphan_runtime_files(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
-            (repo / "kit" / "agents").mkdir(parents=True)
-            (repo / "kit" / "agents" / "axon-developer.md").write_text("# Dev\n", encoding="utf-8")
+            (repo / "pipeline" / "agents").mkdir(parents=True)
+            (repo / "pipeline" / "agents" / "pipeline-developer.md").write_text(
+                "# Dev\n", encoding="utf-8"
+            )
             self.assertEqual(run_sync(repo).returncode, 0)
 
             # Plant stale orphans in .claude and .github
@@ -106,9 +110,11 @@ class SyncRuntimesTests(unittest.TestCase):
     def test_refuses_to_overwrite_or_delete_reviewer_without_flag(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
-            (repo / "kit" / "agents").mkdir(parents=True)
-            (repo / "kit" / "agents" / "axon-developer.md").write_text("# Dev\n", encoding="utf-8")
-            reviewer_src = repo / "kit" / "agents" / "axon-reviewer.md"
+            (repo / "pipeline" / "agents").mkdir(parents=True)
+            (repo / "pipeline" / "agents" / "pipeline-developer.md").write_text(
+                "# Dev\n", encoding="utf-8"
+            )
+            reviewer_src = repo / "pipeline" / "agents" / "pipeline-reviewer.md"
             reviewer_src.write_text("# Reviewer v1\n", encoding="utf-8")
 
             # Initial sync (no existing reviewer copy yet) requires --allow-reviewer or succeeds?
@@ -123,7 +129,7 @@ class SyncRuntimesTests(unittest.TestCase):
             blocked = run_sync(repo)
             self.assertNotEqual(blocked.returncode, 0)
             self.assertEqual(
-                (repo / ".claude" / "agents" / "axon-reviewer.md").read_text(encoding="utf-8"),
+                (repo / ".claude" / "agents" / "pipeline-reviewer.md").read_text(encoding="utf-8"),
                 "# Reviewer v1\n",
             )
 
@@ -131,7 +137,7 @@ class SyncRuntimesTests(unittest.TestCase):
             allowed = run_sync(repo, "--allow-reviewer")
             self.assertEqual(allowed.returncode, 0, allowed.stderr)
             self.assertEqual(
-                (repo / ".claude" / "agents" / "axon-reviewer.md").read_text(encoding="utf-8"),
+                (repo / ".claude" / "agents" / "pipeline-reviewer.md").read_text(encoding="utf-8"),
                 "# Reviewer v2\n",
             )
 
@@ -139,19 +145,19 @@ class SyncRuntimesTests(unittest.TestCase):
             reviewer_src.unlink()
             blocked_del = run_sync(repo)
             self.assertNotEqual(blocked_del.returncode, 0)
-            self.assertTrue((repo / ".claude" / "agents" / "axon-reviewer.md").exists())
+            self.assertTrue((repo / ".claude" / "agents" / "pipeline-reviewer.md").exists())
 
             allowed_del = run_sync(repo, "--allow-reviewer")
             self.assertEqual(allowed_del.returncode, 0, allowed_del.stderr)
-            self.assertFalse((repo / ".claude" / "agents" / "axon-reviewer.md").exists())
+            self.assertFalse((repo / ".claude" / "agents" / "pipeline-reviewer.md").exists())
 
     def test_renders_per_runtime_readonly_frontmatter_for_agents(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
-            (repo / "kit" / "agents").mkdir(parents=True)
+            (repo / "pipeline" / "agents").mkdir(parents=True)
             canonical = (
                 "---\n"
-                "name: axon-reviewer\n"
+                "name: pipeline-reviewer\n"
                 "description: Read-only acceptance reviewer.\n"
                 "claude_tools: Read, Grep, Glob\n"
                 "claude_disallowed_tools: Edit, Write, Bash\n"
@@ -159,15 +165,17 @@ class SyncRuntimesTests(unittest.TestCase):
                 "---\n"
                 "You are a read-only reviewer.\n"
             )
-            (repo / "kit" / "agents" / "axon-reviewer.md").write_text(canonical, encoding="utf-8")
+            (repo / "pipeline" / "agents" / "pipeline-reviewer.md").write_text(
+                canonical, encoding="utf-8"
+            )
 
             res = run_sync(repo, "--allow-reviewer")
             self.assertEqual(res.returncode, 0, res.stderr)
 
-            claude_out = (repo / ".claude" / "agents" / "axon-reviewer.md").read_text(
+            claude_out = (repo / ".claude" / "agents" / "pipeline-reviewer.md").read_text(
                 encoding="utf-8"
             )
-            copilot_out = (repo / ".github" / "agents" / "axon-reviewer.agent.md").read_text(
+            copilot_out = (repo / ".github" / "agents" / "pipeline-reviewer.agent.md").read_text(
                 encoding="utf-8"
             )
 

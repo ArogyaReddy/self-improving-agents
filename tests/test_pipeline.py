@@ -17,14 +17,15 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def init_mini_repo(tmp_dir: Path) -> Path:
-    """Create a disposable git repo containing practice-repo/, kit/, results/, rejected/."""
+    """Create a disposable git repo holding the folders a pipeline run needs."""
     repo = tmp_dir / "repo"
     repo.mkdir()
     shutil.copytree(ROOT / "practice-repo", repo / "practice-repo")
-    shutil.copytree(ROOT / "kit", repo / "kit")
-    (repo / "results" / "developer").mkdir(parents=True)
-    (repo / "rejected").mkdir(parents=True)
-    shutil.copy2(ROOT / "rejected" / "developer.md", repo / "rejected" / "developer.md")
+    shutil.copytree(ROOT / "pipeline", repo / "pipeline")
+    (repo / "pipeline-runs" / "developer").mkdir(parents=True)
+    (repo / "pipeline-rejected-changes").mkdir(parents=True)
+    log = "pipeline-rejected-changes/developer.md"
+    shutil.copy2(ROOT / log, repo / log)
 
     subprocess.run(["git", "init", "-q", "-b", "main"], cwd=repo, check=True)
     subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=repo, check=True)

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exam lock verification, calibration, answer-isolation proof, and blind A/B replay runner."""
+"""Check lock verification, calibration, answer-isolation proof, and blind A/B replay runner."""
 
 from __future__ import annotations
 
@@ -16,11 +16,18 @@ from typing import Any
 if __package__ in {None, ""}:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from tools.interpreter import ensure_supported_python  # noqa: E402
+
+if __name__ == "__main__":
+    ensure_supported_python()
+
+from tools.prompts import developer_prompt, reviewer_prompt, tester_prompt
 from tools.runtimes import (
     DEFAULT_CLAUDE_MODEL,
     DEFAULT_COPILOT_MODEL,
     ClaudeAdapter,
     CopilotAdapter,
+    InfraError,
     RuntimeStoppedError,
 )
 from tools.sandbox_profile import build_sbpl_profile, run_sandboxed
@@ -31,6 +38,7 @@ from tools.workspace_checks import (
     create_temp_practice_git_repo,
     export_practice_repo_at_commit,
     materialize_throwaway_copy,
+    run_confined,
     run_script_checks,
 )
 
@@ -45,14 +53,14 @@ def list_case_dirs(split_dir: Path) -> list[Path]:
     )
 
 
-def verify_locked_exam(repo_root: Path, exam_dir: Path) -> list[Path]:
-    """Verify CHECKSUMS via checksum.py, match committed git HEAD, and reject 0-case exams."""
+def verify_locked_check(repo_root: Path, check_dir: Path) -> list[Path]:
+    """Verify CHECKSUMS via checksum.py, match committed git HEAD, and reject 0-case checks."""
     repo_root = repo_root.resolve()
-    exam_dir = exam_dir.resolve()
+    check_dir = check_dir.resolve()
     checksum_script = repo_root / "tools" / "checksum.py"
 
     verify = subprocess.run(
-        [PYTHON_BIN, str(checksum_script), "--verify", str(exam_dir)],
+        [PYTHON_BIN, str(checksum_script), "--verify", str(check_dir)],
         cwd=repo_root,
         capture_output=True,
         text=True,
@@ -61,7 +69,7 @@ def verify_locked_exam(repo_root: Path, exam_dir: Path) -> list[Path]:
     if verify.returncode != 0:
         raise RuntimeError(f"Checksum verification failed:\n{verify.stderr.strip()}")
 
-    rel_manifest = (exam_dir / "CHECKSUMS").relative_to(repo_root).as_posix()
+    rel_manifest = (check_dir / "CHECKSUMS").relative_to(repo_root).as_posix()
     committed = subprocess.run(
         ["git", "show", f"HEAD:{rel_manifest}"],
         cwd=repo_root,
@@ -72,19 +80,19 @@ def verify_locked_exam(repo_root: Path, exam_dir: Path) -> list[Path]:
     if committed.returncode != 0:
         raise RuntimeError(f"CHECKSUMS is not committed in git HEAD ({rel_manifest}).")
 
-    disk_manifest = (exam_dir / "CHECKSUMS").read_text(encoding="utf-8")
+    disk_manifest = (check_dir / "CHECKSUMS").read_text(encoding="utf-8")
     if disk_manifest != committed.stdout:
         raise RuntimeError(
             "CHECKSUMS on disk differs from committed CHECKSUMS in git HEAD (re-sign detected)."
         )
 
-    cases = list_case_dirs(exam_dir / "cases")
+    cases = list_case_dirs(check_dir / "cases")
     if not cases:
-        raise RuntimeError(f"Exam directory {exam_dir} has 0 cases.")
+        raise RuntimeError(f"Check directory {check_dir} has 0 cases.")
     return cases
 
 
-def validate_exam_case(repo_root: Path, case_dir: Path) -> None:
+def validate_check_case(repo_root: Path, case_dir: Path) -> None:
     """Verify a past task's hidden tests FAIL on base_commit and PASS on reference.patch."""
     meta = json.loads((case_dir / "meta.json").read_text(encoding="utf-8"))
     base_commit = meta["base_commit"]
@@ -106,18 +114,12 @@ def validate_exam_case(repo_root: Path, case_dir: Path) -> None:
         # 1. Hidden tests MUST FAIL on unpatched base_commit
         unpatched = tmp_root / "unpatched"
         create_temp_practice_git_repo(base_practice, unpatched)
-        hidden_unpatched = unpatched / "tests" / "_hidden_exam"
+        hidden_unpatched = unpatched / "tests" / "_hidden_check"
         shutil.copytree(hidden_dir, hidden_unpatched)
-        base_run = subprocess.run(
-            [*PYTEST_CMD, str(hidden_unpatched)],
-            cwd=unpatched,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
+        base_run = run_confined([*PYTEST_CMD, str(hidden_unpatched)], unpatched)
         if base_run.returncode == 0:
             raise RuntimeError(
-                f"Invalid exam case {case_dir.name}: hidden_tests already PASS on base_commit!"
+                f"Invalid check case {case_dir.name}: hidden_tests already PASS on base_commit!"
             )
 
         # 2. Reference patch MUST PASS all script checks + hidden tests
@@ -132,14 +134,14 @@ def validate_exam_case(repo_root: Path, case_dir: Path) -> None:
         )
         if not outcome.passed:
             raise RuntimeError(
-                f"Invalid exam case {case_dir.name}: reference.patch failed checks: "
+                f"Invalid check case {case_dir.name}: reference.patch failed checks: "
                 f"{outcome.issues}"
             )
 
 
-def prove_developer_cannot_read_answers(repo_root: Path, exam_dir: Path) -> dict[str, bool]:
-    """Prove inside sandbox-exec that neither Claude nor Copilot profiles can read exams/."""
-    target_files = [exam_dir / "CHECKSUMS", *exam_dir.rglob("test_*.py")]
+def prove_developer_cannot_read_answers(repo_root: Path, check_dir: Path) -> dict[str, bool]:
+    """Prove inside sandbox-exec that neither agent profile can read the locked answers."""
+    target_files = [check_dir / "CHECKSUMS", *check_dir.rglob("test_*.py")]
     results: dict[str, bool] = {}
 
     for runtime_label in ("claude_profile_blocked", "copilot_profile_blocked"):
@@ -175,7 +177,6 @@ def run_single_replay_trial(
     task_plan = validate_task_plan(
         json.loads((case_dir / "task.json").read_text(encoding="utf-8"))
     )
-    plan_md = (case_dir / "plan.md").read_text(encoding="utf-8")
     hidden_dir = case_dir / "hidden_tests"
 
     cost_usd = 0.0
@@ -192,16 +193,9 @@ def run_single_replay_trial(
         meta_dir = tmp_root / "meta"
 
         try:
-            dev_prompt = (
-                "Implement this approved task specification and plan in the Mini-ROLL workspace. "
-                "Stay strictly within scope_paths and run pytest and ruff check . before "
-                "finishing (do not leave lockfiles):\n\n"
-                f"## Task Specification\n{json.dumps(task_plan, indent=2)}\n\n"
-                f"## Approved Plan\n{plan_md}"
-            )
             d_res = adapter.run_role(
                 role="developer",
-                prompt=dev_prompt,
+                prompt=developer_prompt(task_plan),
                 work_dir=dev_work,
                 session_meta_dir=meta_dir / "dev",
                 resume=False,
@@ -209,6 +203,8 @@ def run_single_replay_trial(
             )
             cost_usd += d_res.cost_usd
             credits += d_res.credits
+        except InfraError:
+            raise
         except RuntimeStoppedError as exc:
             return {
                 "passed": False,
@@ -238,17 +234,10 @@ def run_single_replay_trial(
         # Blind Reviewer: receives task, plan, and diff ONLY — NOT hidden tests, NOT old/new label!
         rev_work = tmp_root / "rev_work"
         materialize_throwaway_copy(base_practice, check.diff_text, rev_work)
-        rev_prompt = (
-            "Blind evaluation: review the workspace and unified diff strictly against the task "
-            "specification and approved plan:\n\n"
-            f"## Task Specification\n{json.dumps(task_plan, indent=2)}\n\n"
-            f"## Approved Plan\n{plan_md}\n\n"
-            f"## Unified Diff\n```diff\n{check.diff_text[:16000]}\n```"
-        )
         try:
             r_res = adapter.run_role(
                 role="reviewer",
-                prompt=rev_prompt,
+                prompt=reviewer_prompt(task_plan, check.diff_text),
                 work_dir=rev_work,
                 session_meta_dir=meta_dir / "rev",
                 resume=False,
@@ -266,6 +255,8 @@ def run_single_replay_trial(
                     "credits": credits,
                     "findings": r_res.structured["issues"],
                 }
+        except InfraError:
+            raise
         except RuntimeStoppedError as exc:
             return {
                 "passed": False,
@@ -280,15 +271,10 @@ def run_single_replay_trial(
         if task_plan.get("ui_check_required"):
             test_work = tmp_root / "test_work"
             materialize_throwaway_copy(base_practice, check.diff_text, test_work)
-            t_prompt = (
-                "Exercise the running Mini-ROLL app in headless Chrome Playwright (`--no-sandbox`) "
-                "against all UI acceptance criteria, then shut down the server:\n\n"
-                f"{json.dumps(task_plan, indent=2)}"
-            )
             try:
                 t_res = adapter.run_role(
                     role="tester",
-                    prompt=t_prompt,
+                    prompt=tester_prompt(task_plan),
                     work_dir=test_work,
                     session_meta_dir=meta_dir / "tester",
                     resume=False,
@@ -306,6 +292,8 @@ def run_single_replay_trial(
                         "credits": credits,
                         "findings": t_res.structured["issues"],
                     }
+            except InfraError:
+                raise
             except RuntimeStoppedError as exc:
                 return {
                     "passed": False,
@@ -490,6 +478,78 @@ def run_suite_for_playbook(
     }
 
 
+def require_calibration(repo_root: Path, runtime: str, model: str) -> None:
+    """Refuse to compare playbooks with a Reviewer and Tester nobody has checked."""
+    path = repo_root / "pipeline-runs" / "developer" / f"calibration-{runtime}.json"
+    data = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+    if not data.get("calibrated") or data.get("model", model) != model:
+        raise RuntimeError(
+            f"Checkers are not calibrated for {runtime} ({model}). "
+            f"Run: tools/replay.py --runtime {runtime} --calibrate"
+        )
+
+
+def compare_playbooks(
+    repo_root: Path,
+    adapter: Any,
+    old_text: str,
+    new_text: str,
+    cases: list[Path],
+    holdouts: list[Path],
+    runs: int = 3,
+    max_usd: float = 60.0,
+) -> dict[str, Any]:
+    """Blind A/B replay with the tie re-run, one-task-gain re-run and a total cost cap."""
+    spent = {"old": 0.0, "new": 0.0}
+
+    def suite(label: str, group: list[Path], text: str) -> dict[str, int]:
+        passes: dict[str, int] = {}
+        for case in group:
+            passes[case.name] = 0
+            for _ in range(runs):
+                passes[case.name] += trial(label, case, text)
+        return passes
+
+    def trial(label: str, case: Path, text: str) -> int:
+        if spent["old"] + spent["new"] >= max_usd:
+            raise RuntimeError(f"replay_budget_exceeded: cap ${max_usd:.2f}")
+        result = run_single_replay_trial(repo_root, adapter, case, text)
+        spent[label] += float(result["cost_usd"])
+        return int(result["passed"])
+
+    old_train, new_train = suite("old", cases, old_text), suite("new", cases, new_text)
+    old_hold, new_hold = suite("old", holdouts, old_text), suite("new", holdouts, new_text)
+    # Cost is compared on the planned runs only, so re-runs do not count against the candidate.
+    planned = dict(spent)
+    by_name = {c.name: c for c in [*cases, *holdouts]}
+    old_all, new_all = {**old_train, **old_hold}, {**new_train, **new_hold}
+    ties = {
+        name: sum(trial("new", by_name[name], new_text) for _ in range(runs))
+        for name, passed in new_all.items()
+        if runs == 3 and old_all[name] >= 3 and passed == 2
+    }
+
+    def verdict() -> dict[str, Any]:
+        return evaluate_acceptance_rule(
+            old_train_passes=old_train,
+            new_train_passes=new_train,
+            old_holdout_passes=old_hold,
+            new_holdout_passes=new_hold,
+            old_cost=planned["old"],
+            new_cost=planned["new"],
+            runs_per_task=runs,
+            tiebreaker_passes=ties,
+        )
+
+    result = verdict()
+    if result["accepted"] and result["new_train_score"] - result["old_train_score"] == 1:
+        gained = next(n for n, p in new_train.items() if p >= runs > old_train[n])
+        if sum(trial("new", by_name[gained], new_text) for _ in range(runs)) < runs:
+            new_train[gained] = 0
+            result = verdict()
+    return result
+
+
 def build_adapter(runtime: str, model: str | None, budget_usd: float) -> Any:
     if runtime == "claude":
         return ClaudeAdapter(
@@ -505,43 +565,45 @@ def build_adapter(runtime: str, model: str | None, budget_usd: float) -> Any:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Validate exams, calibrate checkers, or replay.")
+    parser = argparse.ArgumentParser(description="Validate checks, calibrate checkers, or replay.")
     parser.add_argument("--runtime", choices=["claude", "copilot"], default="claude")
     parser.add_argument("--model", default=None)
-    parser.add_argument("--exam-dir", type=Path, default=ROOT / "exams" / "developer")
-    parser.add_argument("--validate-exams", action="store_true")
+    parser.add_argument("--check-dir", type=Path, default=ROOT / "pipeline-checks" / "developer")
+    parser.add_argument("--validate-checks", action="store_true")
     parser.add_argument("--prove-isolation", action="store_true")
     parser.add_argument("--calibrate", action="store_true")
     parser.add_argument("--baseline", action="store_true")
     parser.add_argument("--compare", type=Path, default=None, help="Candidate SKILL.md path.")
     parser.add_argument("--runs", type=int, default=3)
     parser.add_argument("--session-budget-usd", type=float, default=1.25)
+    parser.add_argument("--max-replay-usd", type=float, default=60.0)
     args = parser.parse_args()
 
-    cases = verify_locked_exam(ROOT, args.exam_dir)
-    holdouts = list_case_dirs(args.exam_dir / "holdout")
+    cases = verify_locked_check(ROOT, args.check_dir)
+    holdouts = list_case_dirs(args.check_dir / "holdout")
 
-    if args.validate_exams:
+    if args.validate_checks:
         for c in [*cases, *holdouts]:
-            validate_exam_case(ROOT, c)
+            validate_check_case(ROOT, c)
         print(f"OK: Validated {len(cases)} train case(s) and {len(holdouts)} hold-out case(s).")
         return 0
 
     if args.prove_isolation:
-        proof = prove_developer_cannot_read_answers(ROOT, args.exam_dir)
+        proof = prove_developer_cannot_read_answers(ROOT, args.check_dir)
         print(json.dumps(proof, indent=2))
         return 0 if all(proof.values()) else 1
 
     adapter = build_adapter(args.runtime, args.model, args.session_budget_usd)
 
     if args.calibrate:
-        cal = run_calibration(ROOT, adapter, args.exam_dir / "calibration")
-        out_path = ROOT / "results" / "developer" / f"calibration-{args.runtime}.json"
+        cal = run_calibration(ROOT, adapter, args.check_dir / "calibration")
+        cal["model"] = adapter.model
+        out_path = ROOT / "pipeline-runs" / "developer" / f"calibration-{args.runtime}.json"
         out_path.write_text(json.dumps(cal, indent=2) + "\n", encoding="utf-8")
         print(json.dumps(cal, indent=2))
         return 0 if cal["calibrated"] else 1
 
-    live_pb = (ROOT / "kit" / "skills" / "developer-playbook" / "SKILL.md").read_text(
+    live_pb = (ROOT / "pipeline" / "skills" / "developer-playbook" / "SKILL.md").read_text(
         encoding="utf-8"
     )
     live_hash = hashlib.sha256(live_pb.encode("utf-8")).hexdigest()
@@ -556,44 +618,28 @@ def main() -> int:
             "runs_per_task": args.runs,
             "train": train_res,
         }
-        out_path = ROOT / "results" / "developer" / f"baseline-{args.runtime}.json"
+        out_path = ROOT / "pipeline-runs" / "developer" / f"baseline-{args.runtime}.json"
         out_path.write_text(json.dumps(out, indent=2) + "\n", encoding="utf-8")
         print(json.dumps(out, indent=2))
         return 0
 
     if args.compare:
-        cand_pb = args.compare.read_text(encoding="utf-8")
-        old_train = run_suite_for_playbook(ROOT, adapter, cases, live_pb, runs_per_task=args.runs)
-        new_train = run_suite_for_playbook(ROOT, adapter, cases, cand_pb, runs_per_task=args.runs)
-        old_hold = (
-            run_suite_for_playbook(ROOT, adapter, holdouts, live_pb, runs_per_task=args.runs)
-            if holdouts
-            else {"passes": {}, "total_cost_usd": 0.0}
+        require_calibration(ROOT, args.runtime, adapter.model)
+        verdict = compare_playbooks(
+            ROOT,
+            adapter,
+            live_pb,
+            args.compare.read_text(encoding="utf-8"),
+            cases,
+            holdouts,
+            runs=args.runs,
+            max_usd=args.max_replay_usd,
         )
-        new_hold = (
-            run_suite_for_playbook(ROOT, adapter, holdouts, cand_pb, runs_per_task=args.runs)
-            if holdouts
-            else {"passes": {}, "total_cost_usd": 0.0}
-        )
-        verdict = evaluate_acceptance_rule(
-            old_train_passes=old_train["passes"],
-            new_train_passes=new_train["passes"],
-            old_holdout_passes=old_hold["passes"],
-            new_holdout_passes=new_hold["passes"],
-            old_cost=old_train["total_cost_usd"] + old_hold["total_cost_usd"],
-            new_cost=new_train["total_cost_usd"] + new_hold["total_cost_usd"],
-            runs_per_task=args.runs,
-        )
-        print(
-            json.dumps(
-                {"verdict": verdict, "old_train": old_train, "new_train": new_train},
-                indent=2,
-            )
-        )
+        print(json.dumps({"verdict": verdict}, indent=2))
         return 0 if verdict["accepted"] else 1
 
     parser.error(
-        "Specify one of --validate-exams, --prove-isolation, --calibrate, --baseline, --compare"
+        "Specify one of --validate-checks, --prove-isolation, --calibrate, --baseline, --compare"
     )
     return 2
 

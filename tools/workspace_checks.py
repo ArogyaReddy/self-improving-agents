@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 import sys
@@ -10,10 +11,122 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from tools.sandbox_profile import build_check_profile, build_clean_env, run_sandboxed
+from tools.sync_runtimes import render_agent_markdown
+
 EXT_BIN = Path.home() / ".axon" / "envs" / "self-improving-agents" / "bin"
 PYTHON_BIN = str(EXT_BIN / "python") if (EXT_BIN / "python").is_file() else sys.executable
 PYTEST_CMD = [PYTHON_BIN, "-m", "pytest", "-q"]
 RUFF_BIN = str(EXT_BIN / "ruff") if (EXT_BIN / "ruff").is_file() else "ruff"
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+# Repo runs: folders the workspace never holds, and paths a diff may never change.
+EXCLUDED_DIRS = ("pipeline-checks", "pipeline-runs")
+PROTECTED_DIRS = (*EXCLUDED_DIRS, "pipeline-rejected-changes", ".claude")
+# A repo run may only touch these top-level entries, so nothing new can shadow a tool or
+# change how the checks or a host program behave.
+EDITABLE_TOP = (
+    "tools",
+    "tests",
+    "pipeline",
+    "docs",
+    "practice-repo",
+    ".github",
+    "readme.md",
+    "claude.md",
+    ".gitignore",
+)
+PROTECTED_STEMS = (
+    "pipeline/agents/pipeline-reviewer",
+    ".github/agents/pipeline-reviewer",
+    "tools/checksum",
+    "tools/decide",
+    "tools/sandbox_profile",
+    "tools/egress_proxy",
+    "tools/workspace_checks",
+    "tools/interpreter",
+    "tools/sync_runtimes",
+    "tools/__init__",
+    "tests/test_hardening",
+    "tests/test_sandbox_profile",
+    "tests/support",
+)
+# A folder or module of these names at the top would run instead of the real checker.
+SHADOW_NAMES = ("pytest", "_pytest", "ruff", "pluggy", "iniconfig", "packaging")
+PROTECTED_NAMES = (
+    "pyproject.toml",
+    "conftest.py",
+    "pytest.ini",
+    "tox.ini",
+    "setup.cfg",
+    "ruff.toml",
+    ".ruff.toml",
+    ".pytest.ini",
+    "pytest.py",
+    "ruff.py",
+    "sitecustomize.py",
+    "usercustomize.py",
+)
+CHECK_TIMEOUT_SEC = 600.0
+
+
+def is_protected(rel_path: str) -> bool:
+    low = rel_path.casefold()
+    top, name = low.split("/")[0], low.rsplit("/", 1)[-1]
+    return (
+        top in PROTECTED_DIRS
+        or top not in EDITABLE_TOP
+        or low.startswith((*PROTECTED_STEMS, ".github/workflows/"))
+        or name in PROTECTED_NAMES
+        or name.startswith("pipeline-reviewer")
+    )
+
+
+CACHE_NAMES = (".git", "__pycache__", ".pytest_cache", ".ruff_cache", ".ds_store")
+# Nothing configured in a work tree may make git run a program.
+SAFE_GIT = ("-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null")
+
+
+def _not_copied(_folder: str, names: list[str]) -> list[str]:
+    """Skip git folders and caches in any letter case (macOS file names ignore case)."""
+    return [n for n in names if n.lower() in CACHE_NAMES or n.lower().endswith(".pyc")]
+
+
+def run_confined(cmd: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
+    """Run a command over agent-written code without access to secrets or the network.
+
+    sandbox-exec cannot nest. PIPELINE_CONFINED is only set for processes already inside it.
+    """
+    with tempfile.TemporaryDirectory() as tmp:
+        scratch = Path(tmp).resolve()
+        # Built from nothing: no token or key of the host reaches agent-written code.
+        env = {
+            "HOME": str(scratch),
+            "TMPDIR": str(scratch),
+            "PATH": build_clean_env()["PATH"],
+            "LANG": os.environ.get("LANG", "en_US.UTF-8"),
+            "GIT_CONFIG_GLOBAL": "/dev/null",
+            "PIPELINE_CONFINED": "1",
+            "PYTHONDONTWRITEBYTECODE": "1",
+        }
+        try:
+            if os.environ.get("PIPELINE_CONFINED"):
+                return subprocess.run(
+                    cmd,
+                    cwd=cwd,
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    timeout=CHECK_TIMEOUT_SEC,
+                    check=False,
+                )
+            profile = scratch / "check.sb"
+            profile.write_text(
+                build_check_profile(PROJECT_ROOT, cwd, PYTHON_BIN, write_dirs=[scratch]),
+                encoding="utf-8",
+            )
+            return run_sandboxed(profile, cwd, cmd, env=env, timeout_sec=CHECK_TIMEOUT_SEC)
+        except subprocess.TimeoutExpired:
+            return subprocess.CompletedProcess(cmd, 124, "", "check timed out")
 
 
 @dataclass
@@ -25,17 +138,19 @@ class ScriptCheckOutcome:
     issues: list[dict[str, str]] = field(default_factory=list)
 
 
-def ensure_practice_repo_clean(repo_root: Path) -> None:
+def ensure_clean(repo_root: Path, target: str = "practice") -> None:
+    paths = ["practice-repo"] if target == "practice" else [".", ":(exclude)pipeline-runs"]
     res = subprocess.run(
-        ["git", "status", "--porcelain", "--", "practice-repo"],
+        ["git", "status", "--porcelain", "--", *paths],
         cwd=repo_root,
         capture_output=True,
         text=True,
         check=True,
     )
     if res.stdout.strip():
+        where = "practice-repo/" if target == "practice" else "the repository"
         raise RuntimeError(
-            "Refusing to start: practice-repo/ has uncommitted changes:\n" + res.stdout.strip()
+            f"Refusing to start: {where} has uncommitted changes:\n" + res.stdout.strip()[:800]
         )
 
 
@@ -48,6 +163,21 @@ def get_head_commit(repo_root: Path) -> str:
         check=True,
     )
     return res.stdout.strip()
+
+
+def export_workspace(repo_root: Path, commit: str, dest_dir: Path, target: str) -> None:
+    """Export what the agents may see of `commit`: the practice app or the pipeline itself."""
+    if target == "practice":
+        export_practice_repo_at_commit(repo_root, commit, dest_dir)
+        return
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    excludes = [f":(exclude){name}" for name in EXCLUDED_DIRS]
+    archive = subprocess.Popen(
+        ["git", "archive", commit, "--", ".", *excludes], cwd=repo_root, stdout=subprocess.PIPE
+    )
+    subprocess.run(["tar", "-x", "-C", str(dest_dir)], stdin=archive.stdout, check=True)
+    if archive.wait() != 0:
+        raise RuntimeError(f"Failed to archive the repository at commit {commit}")
 
 
 def export_practice_repo_at_commit(repo_root: Path, commit: str, dest_dir: Path) -> None:
@@ -75,37 +205,56 @@ def create_temp_practice_git_repo(source_practice_dir: Path, dest_dir: Path) -> 
     subprocess.run(["git", "init", "-q", "-b", "main"], cwd=dest_dir, check=True)
     subprocess.run(["git", "config", "user.email", "pipeline@local"], cwd=dest_dir, check=True)
     subprocess.run(["git", "config", "user.name", "Pipeline"], cwd=dest_dir, check=True)
-    subprocess.run(["git", "add", "."], cwd=dest_dir, check=True)
+    subprocess.run(["git", "add", "-f", "."], cwd=dest_dir, check=True)
     subprocess.run(["git", "commit", "-q", "-m", "base"], cwd=dest_dir, check=True)
 
 
-def capture_diff_and_changed_paths(temp_repo: Path) -> tuple[str, list[str]]:
-    """Extract clean unified diff and changed relative paths (including new files)."""
-    for cache_dir in temp_repo.rglob("__pycache__"):
-        shutil.rmtree(cache_dir, ignore_errors=True)
-    shutil.rmtree(temp_repo / ".pytest_cache", ignore_errors=True)
+def capture_diff_and_changed_paths(
+    work_dir: Path, base_practice_dir: Path
+) -> tuple[str, list[str]]:
+    """Diff the work tree against the base, ignoring the agent's own .git.
 
-    subprocess.run(["git", "add", "-N", "."], cwd=temp_repo, check=True)
-    try:
-        diff_res = subprocess.run(
-            ["git", "diff", "--binary", "HEAD"],
-            cwd=temp_repo,
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-        names_res = subprocess.run(
-            ["git", "diff", "--name-only", "HEAD"],
-            cwd=temp_repo,
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-    finally:
-        subprocess.run(["git", "reset", "-q"], cwd=temp_repo, check=False)
+    The git directory lives outside the copied tree, so nothing the agent wrote can reach its
+    config or hooks. Bytes are kept exactly (line endings, non-UTF-8 content).
+    """
+    diff_text, paths, _ = _diff_work_tree(work_dir, base_practice_dir)
+    return diff_text, paths
 
-    paths = sorted(p.strip() for p in names_res.stdout.splitlines() if p.strip())
-    return diff_res.stdout, paths
+
+def _diff_work_tree(work_dir: Path, base_dir: Path) -> tuple[str, list[str], list[str]]:
+    with tempfile.TemporaryDirectory() as tmp:
+        git_dir = Path(tmp) / "git"
+        tree = Path(tmp) / "tree"
+
+        def git(work_tree: Path, *args: str) -> bytes:
+            return subprocess.run(
+                ["git", *SAFE_GIT, f"--git-dir={git_dir}", f"--work-tree={work_tree}", *args],
+                cwd=work_tree,
+                capture_output=True,
+                check=True,
+            ).stdout
+
+        subprocess.run(["git", "init", "-q", "--bare", str(git_dir)], check=True)
+        clean_base = Path(tmp) / "base"
+        shutil.copytree(base_dir, clean_base, ignore=_not_copied, symlinks=True)
+        git(clean_base, "add", "-A", "-f")
+        base = git(clean_base, "write-tree").decode().strip()
+        shutil.copytree(work_dir, tree, ignore=_not_copied, symlinks=True)
+        git(tree, "read-tree", "--empty")
+        git(tree, "add", "-A", "-f")
+        new = git(tree, "write-tree").decode().strip()
+        compare = ("diff-tree", "-r", "--no-renames", "--no-ext-diff", "--no-textconv")
+        diff = git(tree, *compare, "-p", "--binary", base, new)
+        raw = git(tree, *compare, "-z", "--raw", base, new).split(b"\0")
+
+    paths: list[str] = []
+    links: list[str] = []
+    for meta, name in zip(raw[0::2], raw[1::2], strict=False):
+        path = name.decode("utf-8", "surrogateescape")
+        paths.append(path)
+        if meta.split()[1] in (b"120000", b"160000"):
+            links.append(path)
+    return diff.decode("utf-8", "surrogateescape"), sorted(paths), sorted(links)
 
 
 def materialize_throwaway_copy(base_practice_dir: Path, diff_text: str, dest_dir: Path) -> None:
@@ -115,8 +264,7 @@ def materialize_throwaway_copy(base_practice_dir: Path, diff_text: str, dest_dir
         subprocess.run(
             ["git", "apply", "--whitespace=nowarn", "-"],
             cwd=dest_dir,
-            input=diff_text,
-            text=True,
+            input=diff_text.encode("utf-8", "surrogateescape"),
             check=True,
         )
 
@@ -127,9 +275,10 @@ def run_script_checks(
     scope_paths: list[str],
     expected_test_changes: list[dict[str, Any]],
     hidden_tests_dir: Path | None = None,
+    target: str = "practice",
 ) -> ScriptCheckOutcome:
     """Run scope, ruff, candidate pytest, base-commit pytest, and optional hidden tests."""
-    diff_text, changed_paths = capture_diff_and_changed_paths(temp_repo)
+    diff_text, changed_paths, links = _diff_work_tree(temp_repo, base_practice_dir)
     existing_base_tests = {
         p.relative_to(base_practice_dir).as_posix()
         for p in (base_practice_dir / "tests").rglob("test_*.py")
@@ -149,6 +298,29 @@ def run_script_checks(
                     "message": "Developer produced an empty diff (no files changed).",
                     "location": ".",
                 }
+            ],
+        )
+
+    refused = [
+        p
+        for p in changed_paths
+        if (target == "repo" and is_protected(p))
+        or p.casefold().rsplit("/", 1)[-1] in PROTECTED_NAMES
+        or p.casefold().split("/")[0].removesuffix(".py") in SHADOW_NAMES
+    ]
+    if links or refused:
+        reason = (
+            f"A symbolic link may not be added or changed: {links}"
+            if links
+            else f"Changed protected paths: {refused}"
+        )
+        return ScriptCheckOutcome(
+            passed=False,
+            diff_text="",
+            changed_paths=changed_paths,
+            modified_existing_tests=modified_existing_tests,
+            issues=[
+                {"kind": "script-failure", "message": reason, "location": (links or refused)[0]}
             ],
         )
 
@@ -178,13 +350,8 @@ def run_script_checks(
         materialize_throwaway_copy(base_practice_dir, diff_text, candidate_copy)
 
         # 1. Ruff lint check
-        ruff_res = subprocess.run(
-            [RUFF_BIN, "check", "."],
-            cwd=candidate_copy,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
+        lint = [RUFF_BIN, "check", "--no-cache", "--no-respect-gitignore", "."]
+        ruff_res = run_confined(lint, candidate_copy)
         if ruff_res.returncode != 0:
             return ScriptCheckOutcome(
                 passed=False,
@@ -201,13 +368,7 @@ def run_script_checks(
             )
 
         # 2. Candidate pytest suite
-        pytest_res = subprocess.run(
-            PYTEST_CMD,
-            cwd=candidate_copy,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
+        pytest_res = run_confined(PYTEST_CMD, candidate_copy)
         if pytest_res.returncode != 0:
             out = f"{pytest_res.stdout}\n{pytest_res.stderr}".strip()[:700]
             return ScriptCheckOutcome(
@@ -230,23 +391,19 @@ def run_script_checks(
         shutil.rmtree(base_test_copy / "tests", ignore_errors=True)
         shutil.copytree(base_practice_dir / "tests", base_test_copy / "tests")
 
-        exempt_names = [
-            item["test_name"].strip()
-            for item in expected_test_changes
-            if item.get("test_name", "").strip()
-        ]
         base_cmd = list(PYTEST_CMD)
-        if exempt_names:
-            expr = " and ".join(f"not {name}" for name in exempt_names)
-            base_cmd.extend(["-k", expr])
+        exempt = {
+            item.get("test_name", "").strip() for item in expected_test_changes
+        } - {""}
+        if exempt:
+            collect = [*PYTEST_CMD, "--collect-only", "-o", "addopts="]
+            listed = run_confined(collect, base_test_copy).stdout
+            for node_id in listed.splitlines():
+                bare = node_id.split("[")[0]
+                if "::" in node_id and exempt & {node_id, bare, bare.split("::")[-1]}:
+                    base_cmd.append(f"--deselect={node_id}")
 
-        base_res = subprocess.run(
-            base_cmd,
-            cwd=base_test_copy,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
+        base_res = run_confined(base_cmd, base_test_copy)
         # pytest exit code 5 means "all tests deselected" (only possible if all base tests exempted)
         if base_res.returncode not in (0, 5):
             out = f"{base_res.stdout}\n{base_res.stderr}".strip()[:700]
@@ -264,19 +421,13 @@ def run_script_checks(
                 ],
             )
 
-        # 4. Optional hidden exam tests (copied in ONLY after Developer has exited)
+        # 4. Optional hidden check tests (copied in ONLY after Developer has exited)
         if hidden_tests_dir is not None and hidden_tests_dir.is_dir():
             hidden_copy = tmp_root / "hidden_tests_check"
             materialize_throwaway_copy(base_practice_dir, diff_text, hidden_copy)
-            hidden_dst = hidden_copy / "tests" / "_hidden_exam"
+            hidden_dst = hidden_copy / "tests" / "_hidden_check"
             shutil.copytree(hidden_tests_dir, hidden_dst)
-            hidden_res = subprocess.run(
-                [*PYTEST_CMD, str(hidden_dst)],
-                cwd=hidden_copy,
-                capture_output=True,
-                text=True,
-                check=False,
-            )
+            hidden_res = run_confined([*PYTEST_CMD, str(hidden_dst)], hidden_copy)
             if hidden_res.returncode != 0:
                 out = f"{hidden_res.stdout}\n{hidden_res.stderr}".strip()[:700]
                 return ScriptCheckOutcome(
@@ -287,7 +438,7 @@ def run_script_checks(
                     issues=[
                         {
                             "kind": "missed-requirement",
-                            "message": f"Hidden exam tests failed:\n{out}",
+                            "message": f"Hidden check tests failed:\n{out}",
                             "location": "hidden_tests",
                         }
                     ],
@@ -302,39 +453,83 @@ def run_script_checks(
     )
 
 
+def _runtime_copies(repo_root: Path, index_env: dict[str, str], changed: list[str]) -> None:
+    """Stage .claude/.github copies of changed agents and skills with the installed renderer."""
+
+    def git(*args: str, data: bytes | None = None) -> bytes:
+        return subprocess.run(
+            ["git", *args],
+            cwd=repo_root,
+            env=index_env,
+            input=data,
+            capture_output=True,
+            check=True,
+        ).stdout
+
+    for rel in changed:
+        parts = rel.split("/")
+        if len(parts) < 3 or parts[0] != "pipeline" or parts[1] not in {"agents", "skills"}:
+            continue
+        if is_protected(rel):
+            continue
+        if parts[1] == "agents":
+            if len(parts) != 3 or not rel.endswith(".md"):
+                continue
+            stem = parts[-1].removesuffix(".md")
+            targets = {
+                f".claude/agents/{stem}.md": "claude",
+                f".github/agents/{stem}.agent.md": "copilot",
+            }
+        else:
+            tail = "/".join(parts[2:])
+            targets = {f".claude/skills/{tail}": None, f".github/skills/{tail}": None}
+        present = git("ls-files", "-z", "--", rel)
+        for dst, runtime in targets.items():
+            if not present:
+                git("update-index", "--force-remove", dst)
+                continue
+            content = git("show", f":{rel}")
+            if runtime:
+                content = render_agent_markdown(content.decode("utf-8"), runtime).encode("utf-8")
+            blob = git("hash-object", "-w", "--stdin", data=content).decode().strip()
+            git("update-index", "--add", "--cacheinfo", f"100644,{blob},{dst}")
+
+
 def deliver_diff_to_branch(
     repo_root: Path,
     base_commit: str,
     branch_name: str,
     diff_text: str,
     task_title: str,
+    target: str = "practice",
 ) -> str:
-    """Apply `diff_text` (`--directory=practice-repo`) onto `branch_name` via temp worktree."""
-    with tempfile.TemporaryDirectory() as wt_parent:
-        wt_dir = Path(wt_parent) / "deliver_wt"
-        subprocess.run(
-            ["git", "worktree", "add", "-q", "-B", branch_name, str(wt_dir), base_commit],
-            cwd=repo_root,
-            check=True,
-        )
-        try:
-            subprocess.run(
-                ["git", "apply", "--directory=practice-repo", "--whitespace=nowarn", "-"],
-                cwd=wt_dir,
-                input=diff_text,
-                text=True,
-                check=True,
-            )
-            subprocess.run(["git", "add", "practice-repo"], cwd=wt_dir, check=True)
-            subprocess.run(
-                ["git", "commit", "-q", "-m", f"feat(task): {task_title}"],
-                cwd=wt_dir,
-                check=True,
-            )
-        finally:
-            subprocess.run(
-                ["git", "worktree", "remove", "--force", str(wt_dir)],
+    """Commit `diff_text` onto `branch_name` through a temporary index.
+
+    Nothing is checked out, so no file (locked answers included) is written to disk and no
+    hook runs.
+    """
+    with tempfile.TemporaryDirectory() as tmp:
+        env = {**os.environ, "GIT_INDEX_FILE": str(Path(tmp) / "index")}
+
+        def git(*args: str, data: str | None = None) -> str:
+            raw = None if data is None else data.encode("utf-8", "surrogateescape")
+            res = subprocess.run(
+                ["git", *SAFE_GIT, *args],
                 cwd=repo_root,
-                check=False,
+                env=env,
+                input=raw,
+                capture_output=True,
+                check=True,
             )
+            return res.stdout.decode("utf-8", "surrogateescape").strip()
+
+        git("read-tree", base_commit)
+        prefix = ["--directory=practice-repo"] if target == "practice" else []
+        git("apply", "--cached", *prefix, "--whitespace=nowarn", "-", data=diff_text)
+        if target == "repo":
+            changed = git("diff", "--cached", "--name-only", "-z", "--no-renames", base_commit)
+            _runtime_copies(repo_root, env, [p for p in changed.split("\0") if p])
+        tree = git("write-tree")
+        commit = git("commit-tree", tree, "-p", base_commit, "-m", f"feat(task): {task_title}")
+        git("update-ref", f"refs/heads/{branch_name}", commit)
     return branch_name

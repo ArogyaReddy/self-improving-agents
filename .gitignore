@@ -8,6 +8,6 @@ __pycache__/
 .pytest_cache/
 .venv/
 .DS_Store
-results/*/.tmp/
+pipeline-runs/*/.tmp/
 playwright-report/
 test-results/

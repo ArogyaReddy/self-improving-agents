@@ -7,6 +7,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from tests.support import needs_host
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -19,6 +21,7 @@ class SandboxProfileTests(unittest.TestCase):
             "-private-var-folders-tmp-AbC-12-work",
         )
 
+    @needs_host
     def test_sandbox_blocks_repo_and_outbound_port80_but_allows_work_dir(self) -> None:
         from tools.sandbox_profile import build_sbpl_profile, run_sandboxed
 
@@ -42,8 +45,8 @@ class SandboxProfileTests(unittest.TestCase):
             self.assertEqual(ok_res.returncode, 0, ok_res.stderr)
             self.assertEqual(ok_res.stdout, "hello-work")
 
-            # 2. Reading project root (e.g. exams/developer/CHECKSUMS) is blocked by kernel sandbox
-            denied_file = ROOT / "exams" / "developer" / "CHECKSUMS"
+            # 2. The project root (check answers included) is blocked by the kernel sandbox
+            denied_file = ROOT / "pipeline-checks" / "developer" / "CHECKSUMS"
             deny_res = run_sandboxed(
                 profile_path=profile_path,
                 cwd=work_dir,

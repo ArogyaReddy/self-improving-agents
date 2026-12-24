@@ -263,11 +263,14 @@ def validate_advisor_output(data: Any) -> dict[str, Any]:
 
 
 def validate_past_task_tests(data: Any) -> dict[str, Any]:
+    if isinstance(data, dict) and isinstance(data.get("test_filename"), str):
+        data = {**data, "test_filename": data["test_filename"].removeprefix("tests/")}
     if (
         not isinstance(data, dict)
         or not isinstance(data.get("test_filename"), str)
         or not data["test_filename"].startswith("test_")
         or not data["test_filename"].endswith(".py")
+        or "/" in data["test_filename"]
         or not isinstance(data.get("test_code"), str)
         or "def test_" not in data["test_code"]
     ):

@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Sync canonical agents and skills from kit/ into .claude/ and .github/.
+"""Sync canonical agents and skills from pipeline/ into .claude/ and .github/.
 
 Enforces F22 & F23 safeguards:
-- Fails (exit 1) when kit/ contains 0 canonical files.
+- Fails (exit 1) when pipeline/ contains 0 canonical files.
 - Renders per-runtime agent frontmatter (.claude/agents/*.md vs .github/agents/*.agent.md)
-  so read-only roles (such as axon-reviewer) enforce valid runtime-specific tool restrictions.
+  so read-only roles (such as pipeline-reviewer) enforce valid runtime-specific tool restrictions.
 - Detects (--check) and removes orphan files in .claude/ and .github/.
 - Never overwrites or deletes an existing Reviewer runtime copy without --allow-reviewer.
 """
@@ -17,7 +17,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 IGNORED_NAMES = {".DS_Store", ".gitkeep"}
-LOCKED_REVIEWER_NAMES = {"axon-reviewer.md", "axon-reviewer.agent.md"}
+LOCKED_REVIEWER_NAMES = {"pipeline-reviewer.md", "pipeline-reviewer.agent.md"}
 
 
 def is_locked_reviewer(path: Path) -> bool:
@@ -25,7 +25,7 @@ def is_locked_reviewer(path: Path) -> bool:
 
 
 def render_agent_markdown(raw_text: str, runtime: str) -> str:
-    """Translate canonical kit/agents/*.md frontmatter into claude or copilot format."""
+    """Translate canonical pipeline/agents/*.md frontmatter into claude or copilot format."""
     if not raw_text.startswith("---\n"):
         return raw_text
     end_idx = raw_text.find("\n---\n", 4)
@@ -74,8 +74,8 @@ def render_target_bytes(src: Path, dst: Path) -> bytes:
 
 
 def expected_mappings(root: Path = ROOT) -> list[tuple[Path, Path]]:
-    kit_agents = root / "kit" / "agents"
-    kit_skills = root / "kit" / "skills"
+    source_agents = root / "pipeline" / "agents"
+    source_skills = root / "pipeline" / "skills"
     claude_agents = root / ".claude" / "agents"
     claude_skills = root / ".claude" / "skills"
     github_agents = root / ".github" / "agents"
@@ -83,16 +83,16 @@ def expected_mappings(root: Path = ROOT) -> list[tuple[Path, Path]]:
 
     pairs: list[tuple[Path, Path]] = []
 
-    if kit_agents.is_dir():
-        for src in sorted(kit_agents.glob("*.md")):
+    if source_agents.is_dir():
+        for src in sorted(source_agents.glob("*.md")):
             pairs.append((src, claude_agents / src.name))
             pairs.append((src, github_agents / f"{src.stem}.agent.md"))
 
-    if kit_skills.is_dir():
-        for src in sorted(kit_skills.rglob("*")):
+    if source_skills.is_dir():
+        for src in sorted(source_skills.rglob("*")):
             if not src.is_file() or src.name in IGNORED_NAMES:
                 continue
-            rel = src.relative_to(kit_skills)
+            rel = src.relative_to(source_skills)
             pairs.append((src, claude_skills / rel))
             pairs.append((src, github_skills / rel))
 
@@ -210,17 +210,17 @@ def sync(
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Sync canonical kit/ into .claude/ and .github/."
+        description="Sync canonical pipeline/ into .claude/ and .github/."
     )
     parser.add_argument(
         "--check",
         action="store_true",
-        help="Check parity (including orphans and non-empty kit/) without writing files.",
+        help="Check parity (including orphans and non-empty pipeline/) without writing files.",
     )
     parser.add_argument(
         "--allow-reviewer",
         action="store_true",
-        help="Human Manager flag allowing overwrite or removal of locked axon-reviewer copies.",
+        help="Human Manager flag allowing overwrite or removal of locked pipeline-reviewer copies.",
     )
     parser.add_argument(
         "--root",

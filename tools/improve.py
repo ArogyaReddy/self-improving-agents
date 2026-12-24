@@ -18,17 +18,24 @@ from typing import Any
 if __package__ in {None, ""}:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from tools.interpreter import ensure_supported_python  # noqa: E402
+
+if __name__ == "__main__":
+    ensure_supported_python()
+
 from tools.replay import (  # noqa: E402
-    evaluate_acceptance_rule,
+    compare_playbooks,
     list_case_dirs,
-    run_suite_for_playbook,
-    verify_locked_exam,
+    require_calibration,
+    validate_check_case,
+    verify_locked_check,
 )
 from tools.runtimes import (  # noqa: E402
     DEFAULT_CLAUDE_MODEL,
     DEFAULT_COPILOT_MODEL,
     ClaudeAdapter,
     CopilotAdapter,
+    RuntimeStoppedError,
 )
 from tools.schemas import (  # noqa: E402
     ADVISOR_SCHEMA,
@@ -48,7 +55,7 @@ TRIGGER_THRESHOLD = 3
 
 
 def load_completed_rounds(repo_root: Path) -> list[dict[str, Any]]:
-    rounds_file = repo_root / "results" / "developer" / "advisor-rounds.json"
+    rounds_file = repo_root / "pipeline-runs" / "developer" / "advisor-rounds.json"
     if not rounds_file.is_file():
         return []
     return json.loads(rounds_file.read_text(encoding="utf-8"))
@@ -75,7 +82,7 @@ def record_advisor_round(
             "summary": summary,
         }
     )
-    rounds_file = repo_root / "results" / "developer" / "advisor-rounds.json"
+    rounds_file = repo_root / "pipeline-runs" / "developer" / "advisor-rounds.json"
     rounds_file.parent.mkdir(parents=True, exist_ok=True)
     rounds_file.write_text(json.dumps(rounds, indent=2) + "\n", encoding="utf-8")
 
@@ -86,7 +93,7 @@ def evaluate_trigger_status(
     threshold: int = TRIGGER_THRESHOLD,
 ) -> dict[str, Any]:
     """Count unique tasks per triggerable issue kind since the last Advisor round."""
-    results_dir = repo_root / "results" / "developer"
+    results_dir = repo_root / "pipeline-runs" / "developer"
     covered: set[str] = set()
     for rnd in load_completed_rounds(repo_root):
         if rnd.get("playbook_hash") == playbook_hash:
@@ -102,12 +109,15 @@ def evaluate_trigger_status(
             run_id = state.get("run_id") or run_dir.name
             if state.get("playbook_hash") != playbook_hash or run_id in covered:
                 continue
+            if state.get("target") == "repo":
+                continue
             if state.get("status") not in {"DONE", "STOPPED"}:
                 continue
             seen_in_task = {
                 f.get("kind")
                 for f in state.get("findings", [])
                 if f.get("kind") in TRIGGERABLE_ISSUE_KINDS
+                and not str(f.get("message", "")).startswith("copilot_not_authenticated")
             }
             for kind in seen_in_task:
                 if kind is not None:
@@ -141,7 +151,7 @@ def should_run_advisor_for_kind(
     valid_runs: list[str] = []
     dropped_runs: list[str] = []
     for run_id in trigger_runs:
-        rdir = repo_root / "results" / "developer" / run_id
+        rdir = repo_root / "pipeline-runs" / "developer" / run_id
         state = json.loads((rdir / "state.json").read_text(encoding="utf-8"))
         has_merged_diff = state.get("status") == "DONE" and (rdir / "diff.patch").is_file()
         has_approved_ref = (rdir / "reference.patch").is_file()
@@ -151,7 +161,7 @@ def should_run_advisor_for_kind(
             dropped_runs.append(run_id)
 
     locked_cases_with_kind = 0
-    cases_dir = repo_root / "exams" / "developer" / "cases"
+    cases_dir = repo_root / "pipeline-checks" / "developer" / "cases"
     for case_dir in list_case_dirs(cases_dir):
         meta_path = case_dir / "meta.json"
         if meta_path.is_file():
@@ -172,57 +182,203 @@ def draft_past_task_hidden_tests(
     repo_root: Path,
     adapter: Any,
     run_id: str,
+    trigger_kind: str,
 ) -> Path:
-    """Have Planner draft hidden tests into drafts/past-tasks/<run_id>/ for Manager review."""
-    rdir = repo_root / "results" / "developer" / run_id
+    """Have the Planner draft hidden tests that fail on base and pass on the reference."""
+    rdir = repo_root / "pipeline-runs" / "developer" / run_id
     state = json.loads((rdir / "state.json").read_text(encoding="utf-8"))
     task_json = (rdir / "task.json").read_text(encoding="utf-8")
     ref_candidate = rdir / "reference.patch"
     diff_file = ref_candidate if ref_candidate.is_file() else rdir / "diff.patch"
-    diff_text = diff_file.read_text(encoding="utf-8")
+    diff_text = diff_file.read_bytes().decode("utf-8", "replace")
 
-    with tempfile.TemporaryDirectory() as tmp:
-        tmp_root = Path(tmp)
-        base_dir = tmp_root / "base"
-        export_practice_repo_at_commit(repo_root, state["base_commit"], base_dir)
-        work_dir = tmp_root / "plan_work"
-        create_temp_practice_git_repo(base_dir, work_dir)
-        prompt = (
-            "Write a standalone pytest hidden test module (`test_hidden.py`) that FAILS on the "
-            "current base Mini-ROLL codebase and PASSES when this task specification and "
-            "reference patch are applied:\n\n"
-            f"## Task\n{task_json}\n\n## Reference Diff\n```diff\n{diff_text[:10000]}\n```"
-        )
-        res = adapter.run_role(
-            role="planner",
-            prompt=prompt,
-            work_dir=work_dir,
-            session_meta_dir=tmp_root / "meta",
-            resume=False,
-            json_schema=PAST_TASK_TESTS_SCHEMA,
-            validator=validate_past_task_tests,
-        )
-        adapter.cleanup_session_transcript(work_dir)
-
-    assert res.structured is not None
     draft_dir = repo_root / "drafts" / "past-tasks" / run_id
-    (draft_dir / "hidden_tests").mkdir(parents=True, exist_ok=True)
+    shutil.rmtree(draft_dir, ignore_errors=True)
+    draft_dir.mkdir(parents=True)
     shutil.copy2(rdir / "task.json", draft_dir / "task.json")
     if (rdir / "plan.md").is_file():
         shutil.copy2(rdir / "plan.md", draft_dir / "plan.md")
     else:
         (draft_dir / "plan.md").write_text("# Plan\n", encoding="utf-8")
     shutil.copy2(diff_file, draft_dir / "reference.patch")
-    (draft_dir / "meta.json").write_text(
-        json.dumps({"case_id": f"case_{run_id}", "base_commit": state["base_commit"]}, indent=2)
-        + "\n",
-        encoding="utf-8",
+    meta = {
+        "case_id": f"case_{run_id}",
+        "base_commit": state["base_commit"],
+        "target_kind": trigger_kind,
+    }
+    (draft_dir / "meta.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
+
+    prompt = (
+        "Write a standalone pytest hidden test module that FAILS on the current base "
+        "Mini-ROLL codebase and PASSES when this task specification and reference patch are "
+        "applied. Set test_filename to a bare file name such as test_hidden.py. Lines are at "
+        f"most 100 characters.\n\n## Task\n{task_json}\n\n## Reference Diff\n"
+        f"```diff\n{diff_text[:10000]}\n```"
     )
-    (draft_dir / "hidden_tests" / res.structured["test_filename"]).write_text(
-        res.structured["test_code"].strip() + "\n",
-        encoding="utf-8",
+    problem = ""
+    for _ in range(2):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_root = Path(tmp)
+            base_dir = tmp_root / "base"
+            export_practice_repo_at_commit(repo_root, state["base_commit"], base_dir)
+            work_dir = tmp_root / "plan_work"
+            create_temp_practice_git_repo(base_dir, work_dir)
+            try:
+                res = adapter.run_role(
+                    role="planner",
+                    prompt=prompt + problem,
+                    work_dir=work_dir,
+                    session_meta_dir=tmp_root / "meta",
+                    resume=False,
+                    json_schema=PAST_TASK_TESTS_SCHEMA,
+                    validator=validate_past_task_tests,
+                )
+                assert res.structured is not None
+                hidden = draft_dir / "hidden_tests"
+                shutil.rmtree(hidden, ignore_errors=True)
+                hidden.mkdir()
+                (hidden / res.structured["test_filename"]).write_text(
+                    res.structured["test_code"].strip() + "\n", encoding="utf-8"
+                )
+                validate_check_case(repo_root, draft_dir)
+                return draft_dir
+            except RuntimeError as exc:
+                problem = f"\n\nYour previous draft was rejected:\n{str(exc)[:600]}"
+            finally:
+                adapter.cleanup_session_transcript(work_dir)
+    shutil.rmtree(draft_dir, ignore_errors=True)
+    raise RuntimeStoppedError(f"past_task_draft_invalid ({run_id}): {problem.strip()[:400]}")
+
+
+def _save_round(repo_root: Path, state: dict[str, Any]) -> dict[str, Any]:
+    run_dir = repo_root / "pipeline-runs" / "developer" / state["run_id"]
+    run_dir.mkdir(parents=True, exist_ok=True)
+    (run_dir / "state.json").write_text(json.dumps(state, indent=2) + "\n", encoding="utf-8")
+    return state
+
+
+def open_round(repo_root: Path, playbook_hash: str) -> dict[str, Any] | None:
+    for state_file in (repo_root / "pipeline-runs" / "developer").glob("improve-*/state.json"):
+        state = json.loads(state_file.read_text(encoding="utf-8"))
+        waiting = str(state.get("status", "")).startswith("WAITING_")
+        if waiting and state.get("playbook_hash") == playbook_hash:
+            return state
+    return None
+
+
+def start_improvement_round(
+    repo_root: Path,
+    adapter: Any,
+    trigger: dict[str, Any],
+    playbook_hash: str,
+) -> dict[str, Any] | None:
+    """Draft past tasks for the triggering runs and pause until the Manager locks them."""
+    if open_round(repo_root, playbook_hash):
+        return None
+    kind = trigger["trigger_kind"]
+    eligible = should_run_advisor_for_kind(repo_root, kind, trigger["trigger_runs"])
+    if not eligible["can_run"]:
+        return None
+    cases = repo_root / "pipeline-checks" / "developer" / "cases"
+    drafts = [
+        draft_past_task_hidden_tests(repo_root, adapter, run_id, kind)
+        for run_id in eligible["valid_runs"]
+        if not (cases / f"case_{run_id}").is_dir()
+    ]
+    return _save_round(
+        repo_root,
+        {
+            "run_id": f"improve-{uuid.uuid4().hex[:8]}",
+            "status": "WAITING_FOR_LOCK",
+            "runtime": adapter.runtime_name,
+            "model": adapter.model,
+            "playbook_hash": playbook_hash,
+            "trigger_kind": kind,
+            "trigger_runs": trigger["trigger_runs"],
+            "dropped_runs": eligible["dropped_runs"],
+            "drafts": [d.relative_to(repo_root).as_posix() for d in drafts],
+            "total_cost_usd": 0.0,
+            "calls": [],
+        },
     )
-    return draft_dir
+
+
+def runtimes_in_use(repo_root: Path) -> list[str]:
+    """A runtime counts once its checkers have been calibrated."""
+    results = repo_root / "pipeline-runs" / "developer"
+    names = ("claude", "copilot", "fake")
+    return [r for r in names if (results / f"calibration-{r}.json").is_file()]
+
+
+def _reject(repo_root: Path, state: dict[str, Any], imp: dict[str, Any], why: str) -> None:
+    verdict = imp["verdict"]
+    append_rejected_log(
+        repo_root=repo_root,
+        summary=imp["summary"],
+        train_score=f"{verdict['old_train_score']} -> {verdict['new_train_score']}",
+        holdout_score=f"{verdict['old_holdout_score']} -> {verdict['new_holdout_score']}",
+        regressions=verdict.get("regressions", []),
+        why=why,
+    )
+    state["status"] = "UPGRADE_REJECTED"
+
+
+def _close_round(repo_root: Path, state: dict[str, Any], outcome: str, summary: str) -> None:
+    record_advisor_round(
+        repo_root=repo_root,
+        round_id=state["run_id"],
+        playbook_hash=state["playbook_hash"],
+        trigger_kind=state["trigger_kind"],
+        covered_runs=state["trigger_runs"],
+        outcome=outcome,
+        summary=summary,
+    )
+
+
+def _propose_and_replay(repo_root: Path, adapter: Any, state: dict[str, Any]) -> None:
+    check_dir = repo_root / "pipeline-checks" / "developer"
+    cases = verify_locked_check(repo_root, check_dir)
+    missing = [
+        Path(d).name for d in state["drafts"]
+        if not (check_dir / "cases" / f"case_{Path(d).name}").is_dir()
+    ]
+    if missing:
+        raise RuntimeError(f"Past tasks not locked yet: {missing}")
+    runtimes = runtimes_in_use(repo_root)
+    adapters = {
+        name: adapter if name == adapter.runtime_name else build_adapter(name, None, 1.25)
+        for name in runtimes
+    }
+    if not adapters:
+        raise RuntimeError("No calibrated runtime. Run tools/replay.py --calibrate first.")
+    for name, runner in adapters.items():
+        require_calibration(repo_root, name, runner.model)
+
+    proposal = run_advisor_proposal(
+        repo_root, adapter, state["run_id"], state["trigger_kind"], state["trigger_runs"]
+    )
+    live = repo_root / "pipeline" / "skills" / "developer-playbook" / "SKILL.md"
+    candidate = Path(proposal["candidate_path"]).read_text(encoding="utf-8")
+    holdouts = list_case_dirs(check_dir / "holdout")
+    verdicts = {
+        name: compare_playbooks(
+            repo_root, runner, live.read_text(encoding="utf-8"), candidate, cases, holdouts
+        )
+        for name, runner in adapters.items()
+    }
+    failed = {name: v for name, v in verdicts.items() if not v["accepted"]}
+    imp = {
+        **proposal,
+        "verdict": next(iter(failed.values()), next(iter(verdicts.values()))),
+        "verdicts": verdicts,
+    }
+    state["improvement_proposal"] = imp
+    if failed:
+        reasons = "; ".join(f"{n}: {', '.join(v['reasons'])}" for n, v in failed.items())
+        _reject(repo_root, state, imp, reasons)
+        _close_round(repo_root, state, "rejected_by_acceptance_rule", proposal["summary"])
+    else:
+        state["status"] = "WAITING_FOR_APPROVAL"
 
 
 def run_advisor_proposal(
@@ -233,13 +389,13 @@ def run_advisor_proposal(
     trigger_runs: list[str],
     extra_train_findings: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """Run axon-advisor in isolated workspace with ONLY SKILL.md, train findings, and rejected/."""
-    live_skill = repo_root / "kit" / "skills" / "developer-playbook" / "SKILL.md"
-    rejected_md = repo_root / "rejected" / "developer.md"
+    """Run the Advisor in a workspace holding ONLY SKILL.md, findings and the rejected log."""
+    live_skill = repo_root / "pipeline" / "skills" / "developer-playbook" / "SKILL.md"
+    rejected_md = repo_root / "pipeline-rejected-changes" / "developer.md"
 
     collected_findings: list[dict[str, Any]] = list(extra_train_findings or [])
     for run_id in trigger_runs:
-        f_path = repo_root / "results" / "developer" / run_id / "findings.json"
+        f_path = repo_root / "pipeline-runs" / "developer" / run_id / "findings.json"
         if f_path.is_file():
             items = json.loads(f_path.read_text(encoding="utf-8"))
             for item in items:
@@ -311,7 +467,7 @@ def append_rejected_log(
     regressions: list[str],
     why: str,
 ) -> None:
-    rej_path = repo_root / "rejected" / "developer.md"
+    rej_path = repo_root / "pipeline-rejected-changes" / "developer.md"
     text = rej_path.read_text(encoding="utf-8")
     today = dt.datetime.now(dt.UTC).strftime("%Y-%m-%d")
     clean_summary = summary.replace("|", "/").strip()
@@ -333,8 +489,8 @@ def apply_approved_playbook(
     summary: str,
     score_note: str,
 ) -> str:
-    """Copy approved candidate SKILL.md into kit/, sync runtimes, and commit (never push)."""
-    live_skill = repo_root / "kit" / "skills" / "developer-playbook" / "SKILL.md"
+    """Copy approved candidate SKILL.md into pipeline/, sync runtimes, and commit (never push)."""
+    live_skill = repo_root / "pipeline" / "skills" / "developer-playbook" / "SKILL.md"
     live_skill.write_bytes(candidate_path.read_bytes())
     rc = sync_runtimes(check_only=False, allow_reviewer=False, root=repo_root)
     if rc != 0:
@@ -344,7 +500,7 @@ def apply_approved_playbook(
         [
             "git",
             "add",
-            "kit/skills/developer-playbook/SKILL.md",
+            "pipeline/skills/developer-playbook/SKILL.md",
             ".claude/skills/developer-playbook/SKILL.md",
             ".github/skills/developer-playbook/SKILL.md",
         ],
@@ -372,54 +528,34 @@ def resume_improvement_checkpoint(
 ) -> dict[str, Any]:
     """Handle `--continue <run_id> --yes|--no` for WAITING_FOR_LOCK and WAITING_FOR_APPROVAL."""
     if state["status"] == "WAITING_FOR_LOCK":
-        if not decision_yes:
-            state["status"] = "STOPPED"
-            state["stop_reason"] = "manager_declined_exam_lock"
+        if decision_yes:
+            _propose_and_replay(repo_root, adapter, state)
         else:
-            verify_locked_exam(repo_root, repo_root / "exams" / "developer")
-            state["status"] = "LOCK_VERIFIED"
-        (run_dir / "state.json").write_text(json.dumps(state, indent=2) + "\n", encoding="utf-8")
-        return state
+            state["status"] = "STOPPED"
+            state["stop_reason"] = "manager_declined_check_lock"
+            _close_round(repo_root, state, "declined_check_lock", "")
+        return _save_round(repo_root, state)
 
     if state["status"] == "WAITING_FOR_APPROVAL":
         imp = state["improvement_proposal"]
-        cand_path = Path(imp["candidate_path"])
         verdict = imp["verdict"]
-        train_str = f"{verdict['old_train_score']} -> {verdict['new_train_score']}"
-        hold_str = f"{verdict['old_holdout_score']} -> {verdict['new_holdout_score']}"
         if decision_yes:
-            sha = apply_approved_playbook(
+            state["upgrade_commit"] = apply_approved_playbook(
                 repo_root=repo_root,
-                candidate_path=cand_path,
+                candidate_path=Path(imp["candidate_path"]),
                 summary=imp["summary"],
-                score_note=f"train {train_str}, holdout {hold_str}",
+                score_note=(
+                    f"train {verdict['old_train_score']} -> {verdict['new_train_score']}, "
+                    f"holdout {verdict['old_holdout_score']} -> {verdict['new_holdout_score']}"
+                ),
             )
             state["status"] = "UPGRADE_COMMITTED"
-            state["upgrade_commit"] = sha
             outcome = "approved"
         else:
-            append_rejected_log(
-                repo_root=repo_root,
-                summary=imp["summary"],
-                train_score=train_str,
-                holdout_score=hold_str,
-                regressions=verdict.get("regressions", []),
-                why="manager_declined",
-            )
-            state["status"] = "UPGRADE_REJECTED"
+            _reject(repo_root, state, imp, "manager_declined")
             outcome = "rejected_by_manager"
-
-        record_advisor_round(
-            repo_root=repo_root,
-            round_id=imp["round_id"],
-            playbook_hash=state["playbook_hash"],
-            trigger_kind=imp["trigger_kind"],
-            covered_runs=imp["trigger_runs"],
-            outcome=outcome,
-            summary=imp["summary"],
-        )
-        (run_dir / "state.json").write_text(json.dumps(state, indent=2) + "\n", encoding="utf-8")
-        return state
+        _close_round(repo_root, state, outcome, imp["summary"])
+        return _save_round(repo_root, state)
 
     raise RuntimeError(f"Unsupported improvement status: {state['status']}")
 
@@ -452,7 +588,7 @@ def main() -> int:
     parser.add_argument("--session-budget-usd", type=float, default=1.50)
     args = parser.parse_args()
 
-    pb_path = ROOT / "kit" / "skills" / "developer-playbook" / "SKILL.md"
+    pb_path = ROOT / "pipeline" / "skills" / "developer-playbook" / "SKILL.md"
     pb_text = pb_path.read_text(encoding="utf-8")
     pb_hash = hashlib.sha256(pb_text.encode("utf-8")).hexdigest()
 
@@ -461,8 +597,8 @@ def main() -> int:
         return 0
 
     if args.rehearse:
-        cases = verify_locked_exam(ROOT, ROOT / "exams" / "developer")
-        holdouts = list_case_dirs(ROOT / "exams" / "developer" / "holdout")
+        cases = verify_locked_check(ROOT, ROOT / "pipeline-checks" / "developer")
+        holdouts = list_case_dirs(ROOT / "pipeline-checks" / "developer" / "holdout")
         adapter = build_adapter(args.runtime, args.model, args.session_budget_usd)
         round_id = f"m3-rehearsal-{uuid.uuid4().hex[:6]}"
 
@@ -487,26 +623,9 @@ def main() -> int:
         )
         cand_text = Path(proposal["candidate_path"]).read_text(encoding="utf-8")
 
-        old_train = run_suite_for_playbook(ROOT, adapter, cases, pb_text, runs_per_task=args.runs)
-        new_train = run_suite_for_playbook(ROOT, adapter, cases, cand_text, runs_per_task=args.runs)
-        old_hold = (
-            run_suite_for_playbook(ROOT, adapter, holdouts, pb_text, runs_per_task=args.runs)
-            if holdouts
-            else {"passes": {}, "total_cost_usd": 0.0}
-        )
-        new_hold = (
-            run_suite_for_playbook(ROOT, adapter, holdouts, cand_text, runs_per_task=args.runs)
-            if holdouts
-            else {"passes": {}, "total_cost_usd": 0.0}
-        )
-        verdict = evaluate_acceptance_rule(
-            old_train_passes=old_train["passes"],
-            new_train_passes=new_train["passes"],
-            old_holdout_passes=old_hold["passes"],
-            new_holdout_passes=new_hold["passes"],
-            old_cost=old_train["total_cost_usd"] + old_hold["total_cost_usd"],
-            new_cost=new_train["total_cost_usd"] + new_hold["total_cost_usd"],
-            runs_per_task=args.runs,
+        require_calibration(ROOT, args.runtime, adapter.model)
+        verdict = compare_playbooks(
+            ROOT, adapter, pb_text, cand_text, cases, holdouts, runs=args.runs
         )
 
         old_t = verdict["old_train_score"]
@@ -551,7 +670,7 @@ def main() -> int:
             "verdict": verdict,
             "outcome": outcome,
         }
-        out_file = ROOT / "results" / "developer" / "m3-rehearsal-claude.json"
+        out_file = ROOT / "pipeline-runs" / "developer" / "m3-rehearsal-claude.json"
         out_file.write_text(json.dumps(rehearsal_report, indent=2) + "\n", encoding="utf-8")
         print(json.dumps(rehearsal_report, indent=2))
         return 0
