@@ -16,6 +16,14 @@
     ]
   },
   "sandbox": {
+    "excludedCommands": [
+      "python3 tools/pipeline.py",
+      "python3 tools/pipeline.py *",
+      "*tools/pipeline.py*",
+      "python3 tools/replay.py",
+      "python3 tools/replay.py *",
+      "*tools/replay.py*"
+    ],
     "filesystem": {
       "denyWrite": [
         "exams",

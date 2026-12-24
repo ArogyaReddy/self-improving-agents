@@ -148,3 +148,12 @@ You resolved the three open decisions in section 9 and gave GO to start M0:
 - Agent files use the `axon-` prefix (`axon-planner`, `axon-analyzer`, `axon-developer`, `axon-reviewer`, `axon-tester`, `axon-advisor`), and section 2 now includes the full agents-and-skills mapping table.
 - Playbook changes are measured and gated on both Claude Code and Copilot.
 - The start command is `/pipeline` (driving `tools/pipeline.py`), with `--continue <run-id> --yes|--no` documented for Manager pauses.
+
+## Round 8: M1a empirical proofs
+
+Every M1a proof was executed on this Mac and codified in `tools/sandbox_profile.py` and `tests/test_sandbox_profile.py`:
+- **Claude login + isolation:** an empty `CLAUDE_CONFIG_DIR` returns `Not logged in` unless `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY` is set. Keeping Keychain OAuth active while passing `--setting-sources ""`, `--strict-mcp-config`, `--settings '{"sandbox":{"enabled":false}}'`, `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`, `DISABLE_AUTOUPDATER=1`, and denying `~/.claude/{skills,agents,plugins,commands,.arog,settings.json,projects}` in `sandbox-exec` (allowing only `~/.claude/projects/<this-session-cwd-slug>`) works immediately with `claude -p` and `claude --resume` (`claude-sonnet-5`), with global skills/plugins/hooks absent and both `Read` and `Bash` blocked (`EPERM`) from reading the project folder and `exams/`.
+- **Network restriction:** `(deny network-outbound)` + `(allow network-outbound (remote ip "localhost:*") (remote tcp "*:443") (remote unix-socket))` blocks non-443 outbound ports (`PermissionError`) while allowing HTTPS model calls and localhost QA traffic.
+- **Browser inside `sandbox-exec`:** Playwright launching system Chrome (`channel="chrome"`, `--no-sandbox`) inside `sandbox-exec` reached a local Python HTTP server and read DOM text (`exit=0`).
+- **Starting `/pipeline` inside Claude Code:** adding `tools/pipeline.py` and `tools/replay.py` to `sandbox.excludedCommands` in `.claude/settings.json` allows `/pipeline` inside Claude Code (terminal, VS Code, VS Code Insiders) to invoke `sandbox-exec` cleanly (`NESTED_SANDBOX_EXEC_OK`).
+- **Copilot CLI:** `copilot --version` and `copilot -p` with `COPILOT_HOME` launch cleanly inside `sandbox-exec`, and report the authentication prompt until `copilot /login` or `COPILOT_GITHUB_TOKEN` is completed.
