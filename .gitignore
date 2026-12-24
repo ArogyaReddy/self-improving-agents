@@ -1,0 +1,13 @@
+node_modules/
+candidates/
+drafts/
+.claude/settings.local.json
+.claude/.cc-writes/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+.DS_Store
+results/*/.tmp/
+playwright-report/
+test-results/

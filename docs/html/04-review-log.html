@@ -1,0 +1,661 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Review log: pipeline plan</title><style>body{font:15px/1.6 -apple-system,Segoe UI,Roboto,sans-serif;max-width:980px;margin:2rem auto;padding:0 1.2rem;color:#1f2328}
+h1,h2,h3{line-height:1.25}h1{border-bottom:2px solid #d0d7de;padding-bottom:.3em}h2{border-bottom:1px solid #d0d7de;padding-bottom:.25em;margin-top:2em}
+table{border-collapse:collapse;width:100%;margin:1em 0;font-size:14px}th,td{border:1px solid #d0d7de;padding:6px 10px;vertical-align:top}th{background:#f6f8fa;text-align:left}tr:nth-child(even) td{background:#fbfcfd}
+code{background:#eff1f3;padding:.1em .35em;border-radius:4px;font-size:90%}pre{background:#f6f8fa;padding:12px;border-radius:6px;overflow:auto}pre code{background:none;padding:0}
+blockquote{margin:1em 0;padding:.4em 1em;border-left:4px solid #d0d7de;color:#57606a}
+.alert{color:#1f2328;border-radius:4px}.note{border-color:#0969da;background:#ddf4ff}.tip{border-color:#1a7f37;background:#dafbe1}.important{border-color:#8250df;background:#fbefff}.warning{border-color:#9a6700;background:#fff8c5}.caution{border-color:#cf222e;background:#ffebe9}
+img{max-width:100%;border-radius:6px}pre.mermaid{background:none;text-align:center}
+nav.toc{background:#f6f8fa;border:1px solid #d0d7de;border-radius:6px;padding:.6em 1.2em;font-size:14px}nav.toc a{text-decoration:none}
+@media print{nav.toc{display:none}body{max-width:none}}</style></head><body><h1>Review log: pipeline plan</h1><nav class="toc"><b>Contents</b><ol><li><a href="#round-1">Round 1</a></li><li><a href="#round-2">Round 2</a></li><li><a href="#round-3-planning-layer">Round 3: planning layer</a></li><li><a href="#round-4-review-before-go-and-copilot">Round 4: review before GO, and Copilot</a></li><li><a href="#round-5-copilot-cli-checked">Round 5: Copilot CLI checked</a></li><li><a href="#round-6-role-names">Round 6: role names</a></li><li><a href="#round-7-decisions-resolved-and-go-for-m0">Round 7: decisions resolved and GO for M0</a></li></ol></nav>
+<p>History of the findings on the plan, <code>04-pipeline-plan.md</code>. Rows describe the plan as it was at the time. Where they differ, the plan applies. Section numbers in older rows refer to the plan.</p>
+<h2 id="round-1">Round 1</h2>
+<p>A separate review session raised 30 findings. All are accepted. The fix differs from the suggested one in F1, F7, F12, F21 and F28.</p>
+<p><strong>Checked here:</strong> F18, F19 (hook run against test commands), F21, F22, F25 to F27 (read in the repo). The CLI options used in the fixes exist in the installed version. The rest follow from the plan text.</p>
+<p><strong>Severity:</strong> B = blocks GO, H = fix before the milestone that needs it, M = cleanup.</p>
+<h3>Design gaps</h3>
+<table>
+<thead>
+<tr>
+<th>ID</th>
+<th>Finding</th>
+<th>Why it matters</th>
+<th>Solution</th>
+<th>When</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>F1 (B)</td>
+<td>Nothing brings the change back to <code>practice-repo/</code></td>
+<td>The work is done and then lost</td>
+<td>Separate temporary repo, result applied to a branch you merge. Not a worktree: a worktree would include the answers</td>
+<td>M1</td>
+</tr>
+<tr>
+<td>F2 (B)</td>
+<td>No acceptance criteria</td>
+<td>Three agents guess three different targets</td>
+<td>Criteria in a task file that you write (normal) or approve (big), same file to all three</td>
+<td>M1b</td>
+</tr>
+<tr>
+<td>F3 (B)</td>
+<td>Sessions load your global hooks and CLAUDE.md</td>
+<td>They already enforce good habits, which hides what a playbook change does</td>
+<td>Isolated run profile (section 4), proven first</td>
+<td>M1</td>
+</tr>
+<tr>
+<td>F4 (B)</td>
+<td>No mechanism stops reading the answers</td>
+<td>A Developer that can read them scores high without being better</td>
+<td><code>sandbox-exec</code> around the whole process (N1, N2). Tests copied in after the Developer exits</td>
+<td>M1 proof, M2</td>
+</tr>
+<tr>
+<td>F5 (B)</td>
+<td>Unclear how the old or new playbook reaches a session</td>
+<td>The comparison could run the same version twice</td>
+<td>Script injects the given path and records its hash</td>
+<td>M1</td>
+</tr>
+<tr>
+<td>F6 (B)</td>
+<td>No acceptance rule</td>
+<td>&quot;Yes or no&quot; becomes gut feel</td>
+<td>Rule restored in 3.2</td>
+<td>M3</td>
+</tr>
+<tr>
+<td>F7 (H)</td>
+<td>Changes approved on 5 tasks, no hold-out</td>
+<td>A rule that only memorised those tasks would go live</td>
+<td>M3 is a rehearsal and keeps nothing. First kept change in M4, with 6 unseen tasks</td>
+<td>M3, M4</td>
+</tr>
+<tr>
+<td>F8 (H)</td>
+<td>Test failures get no kind</td>
+<td>The most common failures never reach the Advisor</td>
+<td>Scripts label them</td>
+<td>M1</td>
+</tr>
+<tr>
+<td>F9 (H)</td>
+<td>The trigger never resets</td>
+<td>It would fire on every task after the third</td>
+<td>Count since the last round, per version. Kinds listed in 3.2</td>
+<td>M3</td>
+</tr>
+<tr>
+<td>F10 (H)</td>
+<td>The failing kind may not be in any past task</td>
+<td>Replay cannot show an improvement</td>
+<td>Triggering tasks become past tasks you lock</td>
+<td>M3</td>
+</tr>
+<tr>
+<td>F11 (H)</td>
+<td>Model not pinned</td>
+<td>A model update moves the score on its own</td>
+<td>Full model ID, recorded, new baseline on change</td>
+<td>M2</td>
+</tr>
+<tr>
+<td>F12 (H)</td>
+<td>One run cannot tell noise from gain</td>
+<td>A lucky run gets approved</td>
+<td>Pass rule in 3.2, 3 runs each for old and new</td>
+<td>M2</td>
+</tr>
+<tr>
+<td>F13 (H)</td>
+<td>Reviewer and QA not calibrated</td>
+<td>Wrong labels trigger wrong changes and wrong scores</td>
+<td>10 labelled examples, 9 must agree</td>
+<td>M2</td>
+</tr>
+<tr>
+<td>F14 (H)</td>
+<td>No failure handling</td>
+<td>A crash could be reported as Done</td>
+<td>Fixed JSON, timeouts, every error ends as Stopped</td>
+<td>M1</td>
+</tr>
+<tr>
+<td>F15 (M)</td>
+<td>Revert leaves synced copies on the new version</td>
+<td>Rollback appears to work but does not</td>
+<td>Runs read <code>kit/</code>. Undo is revert then sync</td>
+<td>M3</td>
+</tr>
+<tr>
+<td>F16 (M)</td>
+<td>&quot;12 sessions&quot; is wrong</td>
+<td>Cost estimates are off</td>
+<td>Corrected counts in section 6, plus a task cap</td>
+<td>Done in plan</td>
+</tr>
+<tr>
+<td>F17 (M)</td>
+<td>&quot;Any software work&quot; cannot be measured</td>
+<td>Claims more than the score shows</td>
+<td>Scope stated in section 1</td>
+<td>Done in plan</td>
+</tr>
+</tbody></table>
+<h3>Locks and tools</h3>
+<table>
+<thead>
+<tr>
+<th>ID</th>
+<th>Finding</th>
+<th>Why it matters</th>
+<th>Solution</th>
+<th>When</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>F18 (B)</td>
+<td>The guard hook can be bypassed (<code>rm -rf exams</code>, <code>cd</code> then delete, <code>find -delete</code>, <code>rsync</code>, redirect without space, overwriting the hook or settings)</td>
+<td>A lock that can be skipped protects nothing</td>
+<td>OS sandbox is the real lock: <code>sandbox-exec</code> for pipeline runs, <code>denyWrite</code> for your chat (N9). The hook is only a warning</td>
+<td>M0, M2</td>
+</tr>
+<tr>
+<td>F19 (M)</td>
+<td>The hook blocks harmless commands</td>
+<td>It stops normal work, including testing it</td>
+<td>Narrow it and add tests. You apply it, as the hook is protected</td>
+<td>M0</td>
+</tr>
+<tr>
+<td>F20 (B)</td>
+<td>Locks protect <code>evaluator</code>, rules say <code>reviewer</code></td>
+<td>The Reviewer is unprotected</td>
+<td>Section 8, step 2</td>
+<td>M0</td>
+</tr>
+<tr>
+<td>F21 (H)</td>
+<td><code>CHECKSUMS</code> can be re-signed, and an empty exam verifies OK</td>
+<td>Tampering or a missing exam goes unnoticed</td>
+<td><code>replay.py</code> compares the manifest with the committed one and fails with no cases. <code>checksum.py</code> is locked, so it stays unchanged</td>
+<td>M2</td>
+</tr>
+<tr>
+<td>F22 (H)</td>
+<td>Sync never removes deleted files, reports OK with 0 files, can overwrite reviewer copies</td>
+<td>Old agents keep running and &quot;in sync&quot; means nothing</td>
+<td>Delete orphans, fail on 0 files, never overwrite a reviewer copy without your flag</td>
+<td>M0</td>
+</tr>
+<tr>
+<td>F23 (H)</td>
+<td>Same agent file for Claude Code and Copilot</td>
+<td>A read-only Reviewer may not be read-only there. VS Code also reads <code>.claude/agents</code>, so agents may show twice</td>
+<td>Test before claiming parity, generate per-runtime files if needed. {NOT SURE: not tried in Copilot}</td>
+<td>Later</td>
+</tr>
+<tr>
+<td>F24 (H)</td>
+<td><code>claude -p</code> started from inside Claude Code may fail</td>
+<td><code>/run-task</code> might not work at all</td>
+<td>Run the script from a terminal (section 4). Whether <code>/run-task</code> can start it is proven in M1. {NOT SURE: not tried}</td>
+<td>M1a</td>
+</tr>
+</tbody></table>
+<h3>Folders, names and docs</h3>
+<table>
+<thead>
+<tr>
+<th>ID</th>
+<th>Finding</th>
+<th>Why it matters</th>
+<th>Solution</th>
+<th>When</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>F25 (H)</td>
+<td><code>exams/developer</code> does not exist yet</td>
+<td>The required check fails</td>
+<td>Section 8, step 1. Update <code>settings.local.json</code> too</td>
+<td>M0</td>
+</tr>
+<tr>
+<td>F26 (H)</td>
+<td>Instructions describe agents that do not exist</td>
+<td>A session may act as if they do</td>
+<td>Mark them as planned</td>
+<td>M0</td>
+</tr>
+<tr>
+<td>F27 (H)</td>
+<td>A &quot;drafted Reviewer&quot; does not exist</td>
+<td>A step that cannot be done</td>
+<td>Writing it is an M1 item (section 8, step 3)</td>
+<td>Done in plan</td>
+</tr>
+<tr>
+<td>F28 (M)</td>
+<td>&quot;Blind grader&quot; versus reviewing real tasks</td>
+<td>Two definitions of one role</td>
+<td>It does both: reviews real tasks, and grades blind in replay, as in your A/B picture</td>
+<td>Done in plan</td>
+</tr>
+<tr>
+<td>F29 (M)</td>
+<td>Docs 01 to 03 show other designs, doc 03 says APPROVED</td>
+<td>Someone builds from the wrong doc</td>
+<td>Mark doc 03 superseded, <code>README.md</code> names the current doc</td>
+<td>M0</td>
+</tr>
+<tr>
+<td>F30 (M)</td>
+<td>No test folder, project file or pinned versions</td>
+<td>&quot;Failing test first&quot; cannot be followed</td>
+<td><code>pyproject.toml</code> (pytest, ruff, Playwright) and <code>tests/</code></td>
+<td>M0</td>
+</tr>
+</tbody></table>
+<h2 id="round-2">Round 2</h2>
+<p>The section 9 answers were checked again. F1, F4, F10, F18, F19, F24, F25 and F30 were incomplete, and are closed by the rows below.</p>
+<p><strong>Checked here:</strong> the nested <code>sandbox-exec</code> failure (run). That the built-in sandbox covers Bash only comes from search summaries of the Claude Code docs, not the full pages.</p>
+<table>
+<thead>
+<tr>
+<th>ID</th>
+<th>Finding</th>
+<th>Why it matters</th>
+<th>Solution</th>
+<th>When</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>N1 (B)</td>
+<td>A Bash sandbox does not stop the Read and Grep tools, so F4 stayed open</td>
+<td>The Developer could still open the answers</td>
+<td>Sandbox the whole process, plus deny rules</td>
+<td>M1a</td>
+</tr>
+<tr>
+<td>N2 (B)</td>
+<td>Earlier transcripts and memory in <code>~/.claude</code> can hold answers and leak between runs</td>
+<td>A later run could read the answer from an earlier one</td>
+<td>New config folder per task, auto memory off, <code>~/.claude</code> denied</td>
+<td>M1</td>
+</tr>
+<tr>
+<td>N3 (B)</td>
+<td>The profile denies the project folder, but the Advisor must read findings and write a copy there</td>
+<td>The Advisor could not work at all</td>
+<td>Script copies files in and out</td>
+<td>M3</td>
+</tr>
+<tr>
+<td>N4 (B)</td>
+<td>No base commit saved, so a task cannot be replayed (F10)</td>
+<td>A past task has no starting point</td>
+<td>Save base commit and diff</td>
+<td>M1</td>
+</tr>
+<tr>
+<td>N5 (H)</td>
+<td>Nobody wrote the hidden tests for triggering tasks, and the flow went straight to the Advisor</td>
+<td>Past tasks would have no checked answers</td>
+<td>Planner drafts, you check, move and lock</td>
+<td>M3</td>
+</tr>
+<tr>
+<td>N6 (H)</td>
+<td>QA could change the code that gets delivered</td>
+<td>You would merge code the Developer did not write</td>
+<td>Diff taken first, checkers use copies</td>
+<td>M1</td>
+</tr>
+<tr>
+<td>N7 (H)</td>
+<td>The Developer could weaken tests to pass</td>
+<td>A pass would mean nothing</td>
+<td>Base-commit tests also run, scope check defined</td>
+<td>M1</td>
+</tr>
+<tr>
+<td>N8 (H)</td>
+<td>M3 rule needs a hold-out that arrives in M4</td>
+<td>M3 could never be completed</td>
+<td>Skipped in M3, stated</td>
+<td>M3</td>
+</tr>
+<tr>
+<td>N9 (H)</td>
+<td>The sandbox in F18 did not cover your normal chat</td>
+<td>A normal chat could still change locked files</td>
+<td><code>denyWrite</code> in settings (section 8). F21 also relies on this</td>
+<td>M0</td>
+</tr>
+<tr>
+<td>N10 (M)</td>
+<td>Steps for F19 and F25 missing from section 8, Playwright CLI not pinned by <code>pyproject.toml</code></td>
+<td>Setup would stop halfway, and QA versions could drift</td>
+<td>Steps 6 to 8 added, <code>package.json</code> pin</td>
+<td>M0</td>
+</tr>
+<tr>
+<td>N11 (B)</td>
+<td>The sandbox denies the project folder, where the tools would be installed</td>
+<td>Tests, lint and the QA browser would not run</td>
+<td>Install the pinned tools outside the project folder</td>
+<td>M0, M1 proof</td>
+</tr>
+<tr>
+<td>N12 (B)</td>
+<td>Sandboxes cannot be nested (run: &quot;Operation not permitted&quot;), but Claude&#39;s Bash sandbox and the browser each start one</td>
+<td>Commands or QA could fail on the first run</td>
+<td>Switch both off inside <code>sandbox-exec</code> and prove it</td>
+<td>M1a</td>
+</tr>
+<tr>
+<td>N13 (H)</td>
+<td>One config folder per task is shared by Developer, Reviewer and QA</td>
+<td>Checkers could read the Developer&#39;s reasoning, so they are not independent or blind</td>
+<td>One config folder per session</td>
+<td>M1</td>
+</tr>
+<tr>
+<td>N14 (H)</td>
+<td>A script that uses no tokens cannot write hidden tests</td>
+<td>Step N5 could not be done</td>
+<td>The Planner writes them, you check, and they must fail before and pass after</td>
+<td>M3</td>
+</tr>
+<tr>
+<td>N15 (M)</td>
+<td>Nobody was assigned to draft acceptance criteria</td>
+<td>An unplanned session, and cost counts that are too low</td>
+<td>You write them for a normal task, the Planner for a big one. Counted in section 6</td>
+<td>M1b</td>
+</tr>
+</tbody></table>
+<h2 id="round-3-planning-layer">Round 3: planning layer</h2>
+<p>You asked for planning and plan review in the pipeline, with a normal task at no more than 3 sessions. A Planner replaces the Drafter named in section 10. The plan was then read through step by step, which found P4 to P8. Where sections 9 and 10 differ from sections 1 to 8, sections 1 to 8 apply.</p>
+<table>
+<thead>
+<tr>
+<th>ID</th>
+<th>Finding</th>
+<th>Why it matters</th>
+<th>Solution</th>
+<th>When</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>P1 (B)</td>
+<td>Nothing checked a plan before it was built</td>
+<td>A wrong plan is built and approved as if right</td>
+<td>Planner and Plan Reviewer for big tasks (3.2)</td>
+<td>M1b</td>
+</tr>
+<tr>
+<td>P2 (H)</td>
+<td>A reviewer can always find one more thing</td>
+<td>Planning never ends and tokens are wasted</td>
+<td>Blockers only, one fix round, then you decide</td>
+<td>M1b</td>
+</tr>
+<tr>
+<td>P3 (H)</td>
+<td>Five sessions on every task costs too much</td>
+<td>Small work would be expensive</td>
+<td>Planning only when you choose <code>--plan</code>, so normal tasks stay at 3</td>
+<td>M1b</td>
+</tr>
+<tr>
+<td>P4 (B)</td>
+<td>The baseline needed a calibrated Reviewer one milestone before calibration</td>
+<td>M2 could not be finished</td>
+<td>Calibration moved to M2</td>
+<td>M2</td>
+</tr>
+<tr>
+<td>P5 (B)</td>
+<td>No step said where drafted past tasks go, and agents may not write them into the locked folder</td>
+<td>Past tasks could not be created</td>
+<td>Drafts go to <code>drafts/past-tasks/</code>, you move and lock them</td>
+<td>M2</td>
+</tr>
+<tr>
+<td>P6 (H)</td>
+<td>A script waiting for your answer cannot be driven from a chat</td>
+<td>GO and yes or no could hang or be skipped</td>
+<td>Save state, exit, <code>--continue</code></td>
+<td>M1b</td>
+</tr>
+<tr>
+<td>P7 (H)</td>
+<td>Two risks had no proof step: global setup absent, and starting from <code>/run-task</code></td>
+<td>A design that does not work is found late</td>
+<td>Both added to M1a, before anything is built</td>
+<td>M1a</td>
+</tr>
+<tr>
+<td>P8 (M)</td>
+<td>Uncommitted work in <code>practice-repo/</code> would be left out of the copy</td>
+<td>The result would not apply to what you see</td>
+<td>The script refuses to start</td>
+<td>M1b</td>
+</tr>
+<tr>
+<td>P9 (H)</td>
+<td>Planning was opt-in, so it was skipped unless you remembered it</td>
+<td>Weak planning is the problem it was added for</td>
+<td>Planning is the default, <code>--quick</code> skips it. Replaces the choice in P3: the default is 5 sessions, quick is 3</td>
+<td>M1b</td>
+</tr>
+</tbody></table>
+<h2 id="round-4-review-before-go-and-copilot">Round 4: review before GO, and Copilot</h2>
+<p>A review checked the plan against the repo and the installed Claude Code CLI (2.1.197). The plan was ready for M0 and M1a. It found four gaps for later milestones and some smaller items. You then asked for Copilot, the Claude Code extension in VS Code, and VS Code Insiders to be covered too (R1).</p>
+<p><strong>Checked here:</strong> the cost counts (worked out again), every CLI option named in section 4 (in <code>claude --help</code>), <code>--bare</code> and <code>setup-token</code> (in <code>claude --help</code>), the system Python version (3.9.6), <code>uv</code>, Copilot CLI and <code>code-insiders</code> not on PATH, and the Claude Code extension installed for VS Code and VS Code Insiders. Copilot CLI options are not checked, because it is not installed.</p>
+<table>
+<thead>
+<tr>
+<th>ID</th>
+<th>Finding</th>
+<th>Why it matters</th>
+<th>Solution</th>
+<th>When</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>G1 (H)</td>
+<td>&quot;Base-commit tests must also pass&quot; conflicts with a task that is meant to change behaviour</td>
+<td>Real enhancements would always end as Stopped</td>
+<td>The task file lists tests expected to change, with a reason, and you approve them at GO. Any other base test failure goes back to the Developer (3.1)</td>
+<td>M1b</td>
+</tr>
+<tr>
+<td>G2 (H)</td>
+<td>A past task needs tests that &quot;pass on an accepted solution&quot;, but a Stopped triggering task has none</td>
+<td>The tasks that trigger improvement might not become past tasks</td>
+<td>Reference solution: the merged diff, or one you write or approve. Otherwise the task is dropped, and the Advisor does not run if its kind is left with no past task (3.3)</td>
+<td>M3</td>
+</tr>
+<tr>
+<td>G3 (H)</td>
+<td>&quot;No task that passed now fails&quot;, with all 3 runs required, is too strict for real randomness</td>
+<td>One unlucky run would block almost every change</td>
+<td>Regression is defined as 3 of 3 old and at most 1 of 3 new. A 2-of-3 task is run 3 more times. M2 measures noise and the rule is revisited (3.3)</td>
+<td>M2, M3</td>
+</tr>
+<tr>
+<td>G4 (M)</td>
+<td>M4 replay cost not stated</td>
+<td>The plan implied about 90 sessions, but M4 is up to 360 per runtime</td>
+<td>Table in section 6, and a cost figure from M2 before M4 starts</td>
+<td>M4</td>
+</tr>
+<tr>
+<td>S1 (M)</td>
+<td>Login with a new config folder had no concrete option</td>
+<td>M1a would start with a guess</td>
+<td>Try <code>claude setup-token</code> with <code>CLAUDE_CODE_OAUTH_TOKEN</code>, or <code>--bare</code> with an API key (section 4)</td>
+<td>M1a</td>
+</tr>
+<tr>
+<td>S2 (H)</td>
+<td>The <code>sandbox-exec</code> profile did not mention network</td>
+<td>QA could not reach the app, or a session could reach anything</td>
+<td>Allow only the model provider and localhost. <code>sandbox-exec</code> deprecation noted as a risk</td>
+<td>M1a</td>
+</tr>
+<tr>
+<td>S3 (H)</td>
+<td>Playbook and agent files are in the denied project folder</td>
+<td>A session could not read its own instructions</td>
+<td>The script reads them and passes them in as text</td>
+<td>M1b</td>
+</tr>
+<tr>
+<td>S4 (M)</td>
+<td>The temporary repo has no <code>practice-repo/</code> prefix</td>
+<td>The diff would not apply here</td>
+<td><code>git apply --directory=practice-repo</code> (3.1)</td>
+<td>M1b</td>
+</tr>
+<tr>
+<td>S5 (M)</td>
+<td><code>.gitignore</code> lacked <code>settings.local.json</code>, <code>.cc-writes/</code> and <code>drafts/</code></td>
+<td>Local or draft files could be committed in the first commit</td>
+<td>Added to M0</td>
+<td>M0</td>
+</tr>
+<tr>
+<td>S6 (M)</td>
+<td>Which kind a script failure gets, and whether the replay Reviewer sees hidden tests, were not stated</td>
+<td>Issue counts and blind grading could differ between runs</td>
+<td>Labels listed in 3.3. The replay Reviewer does not see hidden tests</td>
+<td>M1b, M2</td>
+</tr>
+<tr>
+<td>S7 (M)</td>
+<td>Only the system Python 3.9.6 is installed, and no <code>uv</code></td>
+<td>&quot;Python version&quot; in M0 had no concrete choice</td>
+<td>Python 3.12 in a <code>uv</code> environment outside the project. You install <code>uv</code> (section 8, step 9)</td>
+<td>M0</td>
+</tr>
+<tr>
+<td>R1 (B)</td>
+<td>The pipeline was built for Claude Code only, with Copilot under &quot;Later&quot;. You need Copilot, the Claude Code extension in VS Code, and VS Code Insiders</td>
+<td>The kit would not work where you use it</td>
+<td>Section 4.1: one <code>kit/</code> source, per-runtime files, a runtime adapter (<code>claude -p</code>, <code>copilot -p</code>), <code>--runtime</code>, scores per runtime, a change kept only if it passes on every runtime in use. M1a proves both, M1b builds Claude Code, M1c adds Copilot. Replaces the &quot;Later&quot; in F23</td>
+<td>M1a, M1c</td>
+</tr>
+</tbody></table>
+<h2 id="round-5-copilot-cli-checked">Round 5: Copilot CLI checked</h2>
+<p>You installed the Copilot CLI. Its help (version 1.0.129) was read in full, and the login was checked with a new and with the default config folder. No model call was made, because the CLI is not logged in. Round 4 said Copilot had no cost cap. That was wrong: <code>--max-ai-credits</code> exists.</p>
+<p><strong>Checked here:</strong> every Copilot option and variable named in section 4.1 (in <code>copilot --help</code> and <code>copilot help environment</code>, <code>agents</code>, <code>skills</code>, <code>config</code>, <code>limits</code>, <code>sandbox</code>, <code>permissions</code>, <code>commands</code>), &quot;not logged in&quot; for both a new and the default <code>COPILOT_HOME</code> (run), the personal agents in <code>~/.copilot/agents/</code>, and the skill folders in <code>~/.agents</code>, <code>~/.claude</code> and <code>~/.copilot</code>.</p>
+<table>
+<thead>
+<tr>
+<th>ID</th>
+<th>Finding</th>
+<th>Why it matters</th>
+<th>Solution</th>
+<th>When</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>C1 (H)</td>
+<td>A new <code>COPILOT_HOME</code> has no login (tried)</td>
+<td>Isolated Copilot runs could not start</td>
+<td>Token in <code>COPILOT_GITHUB_TOKEN</code>. You make it (section 8, step 9)</td>
+<td>M1a</td>
+</tr>
+<tr>
+<td>C2 (H)</td>
+<td>Copilot has no <code>--agents</code> or <code>--append-system-prompt</code></td>
+<td>The adapter could not pass in the instructions</td>
+<td>The script writes the agent file into the session&#39;s <code>COPILOT_HOME/agents/</code> and starts it with <code>--agent</code></td>
+<td>M1c</td>
+</tr>
+<tr>
+<td>C3 (H)</td>
+<td>Copilot memory belongs to the GitHub account, so a new <code>COPILOT_HOME</code> does not isolate it</td>
+<td>Answers could leak between runs through memory</td>
+<td>Memory off, plus <code>--excluded-tools=store_memory,vote_memory</code></td>
+<td>M1c</td>
+</tr>
+<tr>
+<td>C4 (H)</td>
+<td>Copilot also reads <code>~/.agents/skills/</code> unless <code>COPILOT_HOME</code> is set elsewhere</td>
+<td>Your personal skills would shape the run</td>
+<td>New <code>COPILOT_HOME</code>, and <code>~/.agents</code> denied in the profile</td>
+<td>M1a</td>
+</tr>
+<tr>
+<td>C5 (H)</td>
+<td>Both CLIs update themselves</td>
+<td>A score could change with no playbook change</td>
+<td>Updates off for pipeline runs, CLI version saved, new version means new baseline</td>
+<td>M1b</td>
+</tr>
+<tr>
+<td>C6 (H)</td>
+<td>Your personal <code>~/.copilot/agents/reviewer.agent.md</code> wins over the project&#39;s <code>reviewer</code></td>
+<td>Using Copilot by hand would run the wrong Reviewer</td>
+<td>Open decision 2 in section 9 (recommended: prefix the kit&#39;s agent names)</td>
+<td>M0</td>
+</tr>
+<tr>
+<td>C7 (M)</td>
+<td>Copilot also reads <code>.claude/agents</code>, <code>.claude/skills</code> and <code>.claude/commands</code></td>
+<td>Agents could show twice, or the wrong format could load</td>
+<td>Same names in both folders, so <code>.github/</code> wins</td>
+<td>M1c</td>
+</tr>
+<tr>
+<td>C8 (M)</td>
+<td>In <code>-p</code> mode Copilot denies any tool with no allow rule</td>
+<td>Sessions would fail quietly</td>
+<td><code>--allow-tool</code> and <code>--deny-tool</code> rules per role, <code>--available-tools</code> for Reviewer and QA</td>
+<td>M1c</td>
+</tr>
+<tr>
+<td>C9 (M)</td>
+<td>Round 4 said Copilot had no cost cap</td>
+<td>Wrong fact in the plan</td>
+<td><code>--max-ai-credits</code> and <code>--usage-output-file</code> in sections 4.1 and 6</td>
+<td>Done in plan</td>
+</tr>
+</tbody></table>
+<h2 id="round-6-role-names">Round 6: role names</h2>
+<p>You renamed two roles so the names follow one pattern: Planner, Analyzer, Developer, Reviewer, Tester, Advisor, Manager. In this log, &quot;Plan Reviewer&quot; means the Analyzer and &quot;QA&quot; means the Tester. The plan uses the new names everywhere.</p>
+<table>
+<thead>
+<tr>
+<th>ID</th>
+<th>Finding</th>
+<th>Why it matters</th>
+<th>Solution</th>
+<th>When</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>N16 (M)</td>
+<td>&quot;Plan Reviewer&quot; and &quot;QA&quot; did not follow the other role names</td>
+<td>Two names for one role cause mix-ups in files, prompts and findings</td>
+<td>Renamed to Analyzer and Tester in the plan. Agent files are <code>analyzer</code> and <code>tester</code>. <code>CLAUDE.md</code> and the Copilot instructions change in M0</td>
+<td>M0</td>
+</tr>
+</tbody></table>
+<h2 id="round-7-decisions-resolved-and-go-for-m0">Round 7: decisions resolved and GO for M0</h2>
+<p>You resolved the three open decisions in section 9 and gave GO to start M0:</p>
+<ul>
+<li>Agent files use the <code>axon-</code> prefix (<code>axon-planner</code>, <code>axon-analyzer</code>, <code>axon-developer</code>, <code>axon-reviewer</code>, <code>axon-tester</code>, <code>axon-advisor</code>), and section 2 now includes the full agents-and-skills mapping table.</li>
+<li>Playbook changes are measured and gated on both Claude Code and Copilot.</li>
+<li>The start command is <code>/pipeline</code> (driving <code>tools/pipeline.py</code>), with <code>--continue &lt;run-id&gt; --yes|--no</code> documented for Manager pauses.</li>
+</ul>
+
+<script type="module">import m from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";m.initialize({startOnLoad:true,theme:"neutral"});</script>
+</body></html>

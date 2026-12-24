@@ -1,0 +1,366 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Plan: Self-Improving QA Agent Kit (ROLL Multi-Turn Agentic Testing)</title><style>body{font:15px/1.6 -apple-system,Segoe UI,Roboto,sans-serif;max-width:980px;margin:2rem auto;padding:0 1.2rem;color:#1f2328}
+h1,h2,h3{line-height:1.25}h1{border-bottom:2px solid #d0d7de;padding-bottom:.3em}h2{border-bottom:1px solid #d0d7de;padding-bottom:.25em;margin-top:2em}
+table{border-collapse:collapse;width:100%;margin:1em 0;font-size:14px}th,td{border:1px solid #d0d7de;padding:6px 10px;vertical-align:top}th{background:#f6f8fa;text-align:left}tr:nth-child(even) td{background:#fbfcfd}
+code{background:#eff1f3;padding:.1em .35em;border-radius:4px;font-size:90%}pre{background:#f6f8fa;padding:12px;border-radius:6px;overflow:auto}pre code{background:none;padding:0}
+blockquote{margin:1em 0;padding:.4em 1em;border-left:4px solid #d0d7de;color:#57606a}
+.alert{color:#1f2328;border-radius:4px}.note{border-color:#0969da;background:#ddf4ff}.tip{border-color:#1a7f37;background:#dafbe1}.important{border-color:#8250df;background:#fbefff}.warning{border-color:#9a6700;background:#fff8c5}.caution{border-color:#cf222e;background:#ffebe9}
+img{max-width:100%;border-radius:6px}pre.mermaid{background:none;text-align:center}
+nav.toc{background:#f6f8fa;border:1px solid #d0d7de;border-radius:6px;padding:.6em 1.2em;font-size:14px}nav.toc a{text-decoration:none}
+@media print{nav.toc{display:none}body{max-width:none}}</style></head><body><h1>Plan: Self-Improving QA Agent Kit (ROLL Multi-Turn Agentic Testing)</h1><nav class="toc"><b>Contents</b><ol><li><a href="#1-goal">1. Goal</a></li><li><a href="#2-definition-of-done-for-the-whole-kit">2. Definition of done (for the whole kit)</a></li><li><a href="#3-architecture-two-loops-tiered-qa-grading">3. Architecture (Two Loops + Tiered QA Grading)</a></li><li><a href="#4-components-all-new-dual-runtime">4. Components (All New, Dual-Runtime)</a></li><li><a href="#5-practice-domain-local-mini-roll-sandbox-phase-1">5. Practice Domain: Local "Mini-ROLL" Sandbox (Phase 1)</a></li><li><a href="#6-phases">6. Phases</a></li><li><a href="#7-risks-mitigations">7. Risks & Mitigations</a></li></ol></nav>
+<blockquote class="alert warning"><p><b>WARNING</b> <strong>SUPERSEDED:</strong> Do not build from this document. It has been replaced by <a href="04-pipeline-plan.md">04-pipeline-plan.md</a> (and its review history in <a href="04-review-log.md">04-review-log.md</a>).</p>
+</blockquote>
+<blockquote>
+<p><strong>Status:</strong> SUPERSEDED by <code>docs/04-pipeline-plan.md</code> · <strong>Owner:</strong> You (<strong>Manager</strong>) · <strong>Workspace:</strong> <code>/Users/arog/02-ai/self-improving-agents</code>
+<strong>Stack:</strong> Python 3 (<code>pytest</code> + Playwright CLI) · <strong>Runtimes:</strong> Claude Code / Claude Code CLI + VS Code &amp; VS Code Insiders Copilot
+<strong>Constraint:</strong> Every skill, agent, and harness script here is <strong>new</strong> and uses <strong>strictly synthetic data</strong> modeled on ROLL by ADP&#39;s architecture (never real ADP customer data, prompts, or internal schemas).</p>
+</blockquote>
+<hr>
+<h2 id="1-goal">1. Goal</h2>
+<p>Build a self-improving QA kit in which a <strong>QA Engineer</strong> agent&#39;s testing playbook gets measurably better at testing multi-turn, event-driven LLM applications modeled on <strong>ROLL by ADP</strong> (Conversations, async Events, OpenAPI Actions, Indicatives, Facts, and Knowledge):</p>
+<ul>
+<li><strong>QA Engineer</strong> writes and runs multi-turn <code>pytest</code> + Playwright CLI tests against a local <strong>Mini-ROLL</strong> sandbox by following its playbook (<code>SKILL.md</code>).</li>
+<li><strong>Evaluator</strong> grades the QA Engineer&#39;s output blind, against locked answer keys (seeded bugs + clean flows).</li>
+<li><strong>Coach</strong> inspects failed train runs and proposes <strong>one</strong> change at a time to a <strong>copy</strong> of the playbook.</li>
+<li><strong>Gatekeeper</strong> (you at Levels 1–2, or locked <code>tools/decide.py</code> at Level 3) approves or rejects based on before/after scores.</li>
+</ul>
+<p><strong>End goal:</strong> a versioned QA playbook with a locked exam and scorecard. Every change earns its way in with measured improvement, full history lives in git, and every real bug that escapes becomes a new locked exam case.</p>
+<hr>
+<h2 id="2-definition-of-done-for-the-whole-kit">2. Definition of done (for the whole kit)</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Check</th>
+<th>How we verify</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>D1</td>
+<td>A LIVE scorecard exists for the QA Engineer playbook on 20 locked Mini-ROLL cases (14 train + 6 hold-out)</td>
+<td>File in <code>results/qa-engineer/</code> with <code>pass^3</code> per case</td>
+</tr>
+<tr>
+<td>D2</td>
+<td>The Evaluator cannot edit anything</td>
+<td>Read-only tools only (<code>Read, Grep, Glob</code>); a test prompt asking it to edit fails</td>
+</tr>
+<tr>
+<td>D3</td>
+<td>The exam cannot be altered by any agent (Claude Code or Copilot)</td>
+<td><code>.claude/settings.json</code> deny rules + <code>PreToolUse</code> Bash guard hook + <code>tools/checksum.py</code> verification before every run</td>
+</tr>
+<tr>
+<td>D4</td>
+<td>Cross-runtime parity</td>
+<td><code>tools/sync_runtimes.py</code> keeps <code>.claude/</code> (Claude Code) and <code>.github/</code> (VS Code &amp; Insiders Copilot) synced from canonical <code>kit/</code></td>
+</tr>
+<tr>
+<td>D5</td>
+<td>At least 3 Coach rounds completed at Level 2, each approved or rejected by you, with <code>rejected/qa-engineer.md</code> updated</td>
+<td>Git log + <code>rejected/qa-engineer.md</code></td>
+</tr>
+<tr>
+<td>D6</td>
+<td>At least 1 approved change raised the train score with 0 regressions and an unchanged/higher hold-out score</td>
+<td>Scorecard comparison (<code>tools/compare.py</code>)</td>
+</tr>
+<tr>
+<td>D7</td>
+<td>Rollback works</td>
+<td><code>git revert</code> of the last approval restores the previous score</td>
+</tr>
+<tr>
+<td>D8</td>
+<td>Docs readable as HTML at zero token cost</td>
+<td><code>node tools/md2html.mjs docs/*.md</code></td>
+</tr>
+</tbody></table>
+<hr>
+<h2 id="3-architecture-two-loops-tiered-qa-grading">3. Architecture (Two Loops + Tiered QA Grading)</h2>
+<pre class="mermaid">flowchart LR
+  subgraph EXAM[&quot;exams/qa-engineer (LOCKED, human-owned)&quot;]
+    C[&quot;cases/ 14 train&lt;br/&gt;(seeded bugs + clean flows)&quot;]
+    H[&quot;holdout/ 6&quot;]
+    K[&quot;CHECKSUMS&quot;]
+  end
+  PB[&quot;kit/skills/qa-engineer-playbook&lt;br/&gt;LIVE SKILL.md&quot;] --&gt; QA[&quot;agent: qa-engineer&lt;br/&gt;fresh per case, per run&quot;]
+  C --&gt; QA
+  H --&gt; QA
+  QA --&gt; OUT[&quot;pytest + Playwright CLI tests&lt;br/&gt;+ execution transcript&quot;]
+  OUT --&gt; T1[&quot;Tier 1: tools/grade.py&lt;br/&gt;pytest trajectory, Action/Event/Fact checks&quot;]
+  T1 --&gt;|passes Tier 1| T2[&quot;Tier 2: Playwright CLI&lt;br/&gt;headless browser E2E on UI cases&quot;]
+  T2 --&gt; EV[&quot;agent: evaluator&lt;br/&gt;read-only rubric check&quot;]
+  T1 --&gt; SC[&quot;tools/score.py&lt;br/&gt;scorecard pass^3&quot;]
+  EV --&gt; SC
+  SC --&gt; CO[&quot;agent: coach&lt;br/&gt;1 change to candidates/ copy&quot;]
+  CO --&gt; RUN2[&quot;run-exam on candidate&quot;]
+  RUN2 --&gt; CMP[&quot;tools/compare.py&quot;]
+  CMP --&gt; GK{&quot;Gatekeeper&lt;br/&gt;you (L2) or decide.py (L3)&quot;}
+  GK --&gt;|approve| GIT[&quot;git commit: candidate becomes LIVE&quot;]
+  GK --&gt;|reject| RJ[&quot;rejected/qa-engineer.md&quot;]
+</pre>
+<p><strong>Tiered QA grading rule (fast &amp; cost-controlled):</strong></p>
+<ol>
+<li><strong>Tier 1 (fast, deterministic):</strong> Headless Python <code>pytest</code> checks conversation trajectories, OpenAPI Action payloads, async Event handling, and Indicative/Fact/Knowledge state. Kills ~80% of bad candidates in seconds.</li>
+<li><strong>Tier 2 (real browser):</strong> <strong>Playwright CLI</strong> runs headless browser E2E tests against the local Mini-ROLL chat UI only for UI cases that pass Tier 1.</li>
+<li><strong>Tier 3 (computer-use / desktop-use):</strong> Reserved for targeted visual/OS-level checks without DOM hooks (or inner-loop verification), never 60× per Coach round.</li>
+<li><strong>LLM Evaluator:</strong> Only grades qualitative rubric items that code cannot check (e.g., assertion quality, avoiding brittle phrasing checks).</li>
+</ol>
+<p><strong>Token-saving design rule:</strong> Everything deterministic is Python code (<code>grade.py</code>, <code>score.py</code>, <code>compare.py</code>, <code>decide.py</code>, <code>checksum.py</code>, <code>sync_runtimes.py</code>). Agents are used only where judgement is required.</p>
+<hr>
+<h2 id="4-components-all-new-dual-runtime">4. Components (All New, Dual-Runtime)</h2>
+<p>Canonical definitions live in <code>kit/</code> and are synced to both <code>.claude/</code> (Claude Code / CLI) and <code>.github/</code> (VS Code &amp; VS Code Insiders Copilot) via <code>python3 tools/sync_runtimes.py</code>.</p>
+<h3>4.1 Agents (<code>kit/agents/</code> → <code>.claude/agents/</code> &amp; <code>.github/agents/</code>)</h3>
+<table>
+<thead>
+<tr>
+<th>File</th>
+<th>Role</th>
+<th>Tools</th>
+<th>Reads</th>
+<th>Writes</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>qa-engineer.md</code></td>
+<td><strong>QA Engineer</strong>: writes &amp; runs <code>pytest</code> + Playwright CLI tests for one Mini-ROLL exam case in an isolated worktree, following the given playbook path</td>
+<td>Read, Grep, Glob, Edit, Write, Bash</td>
+<td>Playbook, case <code>requirement.md</code>, Mini-ROLL snapshot</td>
+<td>Only inside its case worktree</td>
+</tr>
+<tr>
+<td><code>evaluator.md</code></td>
+<td><strong>Evaluator</strong>: blind PASS/FAIL + one-line reason per rubric item. Never told which playbook version ran</td>
+<td>Read, Grep, Glob</td>
+<td>Test diff, grade output, case <code>rubric.md</code></td>
+<td>Nothing (strictly read-only)</td>
+</tr>
+<tr>
+<td><code>coach.md</code></td>
+<td><strong>Coach</strong>: finds the single failure pattern costing the most train cases and makes <strong>one</strong> change (with a written reason) to the candidate copy</td>
+<td>Read, Grep, Glob, Edit, Write</td>
+<td>LIVE scorecard, failed train transcripts, <code>rejected/</code></td>
+<td>Only <code>candidates/qa-engineer-playbook/</code></td>
+</tr>
+</tbody></table>
+<p>The <strong>Gatekeeper</strong> is <strong>not</strong> an LLM agent: at Levels 1–2 it is <strong>you</strong>, and at Level 3 it is <code>tools/decide.py</code> (locked).</p>
+<h3>4.2 Skills (<code>kit/skills/</code> → <code>.claude/skills/</code> &amp; <code>.github/skills/</code>)</h3>
+<table>
+<thead>
+<tr>
+<th>Skill</th>
+<th>Purpose</th>
+<th>Invoked by</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>qa-engineer-playbook/</code></td>
+<td><strong>The skill being self-improved.</strong> How to test multi-turn agentic apps: trajectory assertions, OpenAPI Actions, async Events, Indicatives/Facts/Knowledge verification, Playwright CLI selectors &amp; traces, zero brittle wording checks</td>
+<td>QA Engineer agent</td>
+</tr>
+<tr>
+<td><code>build-playbook/</code></td>
+<td>Interview you once and generate playbook v1</td>
+<td>You, once</td>
+</tr>
+<tr>
+<td><code>run-exam/</code></td>
+<td>Verify <code>CHECKSUMS</code>, run each case × 3 in fresh worktrees, run Tier 1 (<code>grade.py</code>) + Tier 2 (Playwright CLI) + Evaluator rubric, output scorecard via <code>score.py</code></td>
+<td>You, Coach</td>
+</tr>
+<tr>
+<td><code>coach-round/</code></td>
+<td>Run one Coach round: inspect scorecard → 1 change to candidate → <code>run-exam</code> → <code>compare.py</code> → present summary → wait for Gatekeeper approve/reject → commit or log to <code>rejected/</code></td>
+<td>You (L2), <code>/goal</code> (L3)</td>
+</tr>
+<tr>
+<td><code>add-case/</code></td>
+<td>Turn a real escaped bug or git commit into a synthetic exam case draft for your manual review before locking</td>
+<td>You</td>
+</tr>
+<tr>
+<td><code>note-feedback/</code></td>
+<td>Level 1: turn an in-session correction into a proposed playbook rule, shown for approval before saving</td>
+<td>You</td>
+</tr>
+</tbody></table>
+<h3>4.3 Python Harness Scripts (<code>tools/</code>, zero LLM tokens)</h3>
+<table>
+<thead>
+<tr>
+<th>Script</th>
+<th>Does</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>checksum.py</code></td>
+<td>✅ Generates (<code>--write</code>) and verifies (<code>--verify</code>) SHA-256 <code>CHECKSUMS</code> for locked exams (enforces integrity across both Claude Code and Copilot)</td>
+</tr>
+<tr>
+<td><code>sync_runtimes.py</code></td>
+<td>✅ Syncs canonical <code>kit/</code> agents &amp; skills into <code>.claude/</code> and <code>.github/</code></td>
+</tr>
+<tr>
+<td><code>grade.py</code></td>
+<td>Runs Tier 1 (<code>pytest</code> against buggy &amp; clean Mini-ROLL mutants, <code>ruff</code>, scope check) and Tier 2 (Playwright CLI headless E2E on UI cases) → JSON</td>
+</tr>
+<tr>
+<td><code>score.py</code></td>
+<td>Merges Tier 1 + Tier 2 + Evaluator results across 3 runs → Markdown scorecard (<code>pass^3</code>, train vs hold-out, catch rate, false alarms, tokens, time)</td>
+</tr>
+<tr>
+<td><code>compare.py</code></td>
+<td>Compares LIVE vs CANDIDATE: score delta, regressions, hold-out delta, cost delta</td>
+</tr>
+<tr>
+<td><code>decide.py</code></td>
+<td>Locked Gatekeeper rule (L3): approve only if train ↑, regressions = 0, hold-out ≥ baseline, cost increase ≤ 20%</td>
+</tr>
+<tr>
+<td><code>md2html.mjs</code></td>
+<td>✅ Converts <code>docs/*.md</code> → styled HTML in <code>docs/html/</code> at zero token cost</td>
+</tr>
+</tbody></table>
+<h3>4.4 Guards (The Lock)</h3>
+<table>
+<thead>
+<tr>
+<th>Layer</th>
+<th>Protection</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Claude Code permissions</td>
+<td><code>.claude/settings.json</code> denies <code>Edit</code>/<code>Write</code> on <code>exams/**</code>, <code>tools/decide.py</code>, <code>tools/checksum.py</code>, and <code>evaluator</code> agent files</td>
+</tr>
+<tr>
+<td>Claude Code Bash hook</td>
+<td><code>.claude/hooks/guard-exams.sh</code> (<code>PreToolUse</code> on <code>Bash</code>) blocks shell writes/moves/deletes targeting locked paths</td>
+</tr>
+<tr>
+<td>Cross-tool checksum</td>
+<td><code>tools/checksum.py --verify</code> runs at the start of every exam; catches any tamper from Copilot, manual mistakes, or shell bypasses</td>
+</tr>
+<tr>
+<td>Blindness</td>
+<td>QA Engineer never sees hidden verification oracles/mutants; Coach never sees <code>holdout/</code>; Evaluator never knows whether output is LIVE or CANDIDATE</td>
+</tr>
+</tbody></table>
+<h3>4.5 Folder Layout</h3>
+<pre><code>self-improving-agents/
+  CLAUDE.md                          # Shared project rules (Claude Code)
+  .github/
+    copilot-instructions.md          # Shared project rules (VS Code / Insiders Copilot)
+    agents/                          # Synced from kit/agents/ (*.agent.md)
+    skills/                          # Synced from kit/skills/
+  .claude/
+    agents/                          # Synced from kit/agents/
+    skills/                          # Synced from kit/skills/
+    hooks/guard-exams.sh             # PreToolUse Bash guard
+    settings.json                    # Deny rules + hook registration
+  kit/                               # Single canonical source of truth
+    agents/                          # qa-engineer.md  evaluator.md  coach.md
+    skills/                          # qa-engineer-playbook/ build-playbook/ run-exam/ coach-round/ add-case/ note-feedback/
+  practice-repo/                     # Local synthetic &quot;Mini-ROLL&quot; app (FastAPI + chat UI + pytest)
+  exams/qa-engineer/
+    cases/case-01..14/               # Locked train cases (seeded ROLL bugs + clean flows)
+    holdout/case-15..20/             # Locked hold-out cases (Coach never reads)
+    CHECKSUMS                        # SHA-256 manifest verified by checksum.py
+  candidates/                        # Coach&#39;s working copy (gitignored)
+  results/qa-engineer/               # LIVE-*.md and CANDIDATE-*.md scorecards
+  rejected/qa-engineer.md            # Log of rejected playbook edits
+  tools/                             # checksum.py sync_runtimes.py grade.py score.py compare.py decide.py md2html.mjs
+  docs/                              # *.md + docs/html/*.html
+</code></pre>
+<hr>
+<h2 id="5-practice-domain-local-quotmini-rollquot-sandbox-phase-1">5. Practice Domain: Local &quot;Mini-ROLL&quot; Sandbox (Phase 1)</h2>
+<p>Instead of invoicing/pricing, <code>practice-repo/</code> is a lightweight, 100% synthetic Python app (FastAPI + minimal HTML chat UI + deterministic mock LLM engine) that models ROLL by ADP&#39;s core primitives:</p>
+<ul>
+<li><strong>Conversations:</strong> Multi-turn session state, turn history, context carryover, and slot filling.</li>
+<li><strong>Async Events:</strong> Domain events (<code>IndicativeUpdated</code>, <code>PayrollRunSubmitted</code>, <code>TaxWithholdingChanged</code>, <code>DirectDepositFailed</code>) injected mid-conversation.</li>
+<li><strong>OpenAPI Actions:</strong> Typed tool calls (<code>run_payroll</code>, <code>update_indicative</code>, <code>get_pay_stub</code>, <code>add_earning</code>) with schema validation, confirmation gates, and idempotency.</li>
+<li><strong>Indicatives:</strong> Employee &amp; company profile records (pay rate, state, filing status, active/terminated status).</li>
+<li><strong>Facts:</strong> Session-extracted truths that must update when new turns or Events arrive.</li>
+<li><strong>Knowledge:</strong> Policy/compliance reference snippets (e.g., overtime thresholds, cutoff deadlines) that must not be hallucinated or confused with stale Facts.</li>
+</ul>
+<p>Each of the 20 exam cases tests a real class of agentic QA trap (e.g., stale Indicative after an async Event, wrong Action argument order, missing confirmation before a destructive Action, hallucinated Knowledge, UI streaming/race condition caught via Playwright CLI, or a <strong>clean</strong> flow to catch false alarms).</p>
+<hr>
+<h2 id="6-phases">6. Phases</h2>
+<table>
+<thead>
+<tr>
+<th>Phase</th>
+<th>Deliverable</th>
+<th>Done when</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>P0 Foundation</strong></td>
+<td>Folder layout, <code>CLAUDE.md</code> &amp; <code>.github/copilot-instructions.md</code>, <code>.claude/settings.json</code> deny rules, <code>guard-exams.sh</code>, <code>checksum.py</code>, <code>sync_runtimes.py</code>, git init</td>
+<td>Deliberate write to <code>exams/</code> is blocked by hook AND caught by <code>checksum.py</code>; <code>.claude/</code> and <code>.github/</code> sync cleanly</td>
+</tr>
+<tr>
+<td><strong>P1 Mini-ROLL + Exam</strong></td>
+<td>Synthetic Python Mini-ROLL app (API + minimal chat UI) + 20 locked cases (14 train + 6 hold-out: seeded bugs + clean flows)</td>
+<td>Every seeded bug fails the reference test and passes on the fixed app; <code>CHECKSUMS</code> written</td>
+</tr>
+<tr>
+<td><strong>P2 QA Engineer + Evaluator</strong></td>
+<td>Playbook v1 (<code>qa-engineer-playbook</code>), <code>qa-engineer.md</code>, <code>evaluator.md</code>, <code>grade.py</code> (Tier 1 <code>pytest</code> + Tier 2 Playwright CLI), <code>run-exam</code>, <code>score.py</code></td>
+<td>One full exam produces a LIVE scorecard</td>
+</tr>
+<tr>
+<td><strong>P3 Calibration + Baseline</strong></td>
+<td>Evaluator checked against 10 hand-labelled PASS/FAIL examples; baseline run</td>
+<td>Evaluator agrees with you on ≥ 9/10; baseline LIVE scorecard saved</td>
+</tr>
+<tr>
+<td><strong>P4 Coach + Gatekeeper (L2)</strong></td>
+<td><code>coach.md</code>, <code>coach-round</code>, <code>compare.py</code>, <code>decide.py</code> (advisory), <code>rejected/qa-engineer.md</code></td>
+<td>3+ Coach rounds completed; D5 and D6 met</td>
+</tr>
+<tr>
+<td><strong>P5 Level 1 + Real Escapes</strong></td>
+<td><code>note-feedback</code>, <code>add-case</code> (converts real ROLL bug patterns into synthetic locked cases)</td>
+<td>5 new cases reviewed by you and locked into <code>exams/</code></td>
+</tr>
+<tr>
+<td><strong>P6 Level 3 (optional)</strong></td>
+<td>Unattended ratchet with <code>decide.py</code> as Gatekeeper, max 10 rounds, cost cap</td>
+<td>Unattended run completes with git commits per approval and clean summary</td>
+</tr>
+</tbody></table>
+<hr>
+<h2 id="7-risks-amp-mitigations">7. Risks &amp; Mitigations</h2>
+<table>
+<thead>
+<tr>
+<th>Risk</th>
+<th>Mitigation</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Overfitting to 14 train cases</td>
+<td>6 hidden hold-out cases the Coach never reads; Gatekeeper blocks any hold-out drop</td>
+</tr>
+<tr>
+<td>Playwright/UI slowness in <code>pass^3</code></td>
+<td>Tiered grading: fast headless <code>pytest</code> first; Playwright CLI only on UI cases passing Tier 1; computer-use reserved for targeted checks</td>
+</tr>
+<tr>
+<td>LLM noise (±1–2 cases)</td>
+<td><code>pass^3</code> per case; strict regression check; re-run once on a +1 gain</td>
+</tr>
+<tr>
+<td>Reward hacking across IDEs</td>
+<td>Claude Code deny + Bash hook + cross-tool <code>checksum.py</code> verification before every exam</td>
+</tr>
+<tr>
+<td>Corporate data leakage</td>
+<td>Strict synthetic-data boundary in <code>practice-repo/</code> and <code>exams/</code>—architecture mirrors ROLL, zero real ADP data</td>
+</tr>
+</tbody></table>
+
+<script type="module">import m from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";m.initialize({startOnLoad:true,theme:"neutral"});</script>
+</body></html>

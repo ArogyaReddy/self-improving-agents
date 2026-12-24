@@ -1,0 +1,402 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Self-Improving Agents: Analysis for Software Development</title><style>body{font:15px/1.6 -apple-system,Segoe UI,Roboto,sans-serif;max-width:980px;margin:2rem auto;padding:0 1.2rem;color:#1f2328}
+h1,h2,h3{line-height:1.25}h1{border-bottom:2px solid #d0d7de;padding-bottom:.3em}h2{border-bottom:1px solid #d0d7de;padding-bottom:.25em;margin-top:2em}
+table{border-collapse:collapse;width:100%;margin:1em 0;font-size:14px}th,td{border:1px solid #d0d7de;padding:6px 10px;vertical-align:top}th{background:#f6f8fa;text-align:left}tr:nth-child(even) td{background:#fbfcfd}
+code{background:#eff1f3;padding:.1em .35em;border-radius:4px;font-size:90%}pre{background:#f6f8fa;padding:12px;border-radius:6px;overflow:auto}pre code{background:none;padding:0}
+blockquote{margin:1em 0;padding:.4em 1em;border-left:4px solid #d0d7de;color:#57606a}
+.alert{color:#1f2328;border-radius:4px}.note{border-color:#0969da;background:#ddf4ff}.tip{border-color:#1a7f37;background:#dafbe1}.important{border-color:#8250df;background:#fbefff}.warning{border-color:#9a6700;background:#fff8c5}.caution{border-color:#cf222e;background:#ffebe9}
+img{max-width:100%;border-radius:6px}pre.mermaid{background:none;text-align:center}
+nav.toc{background:#f6f8fa;border:1px solid #d0d7de;border-radius:6px;padding:.6em 1.2em;font-size:14px}nav.toc a{text-decoration:none}
+@media print{nav.toc{display:none}body{max-width:none}}</style></head><body><h1>Self-Improving Agents: Analysis for Software Development</h1><nav class="toc"><b>Contents</b><ol><li><a href="#1-what-the-pdf-and-screenshots-describe">1. What the PDF and screenshots describe</a></li><li><a href="#2-why-this-is-needed-and-why-it-exists">2. Why this is needed and why it exists</a></li><li><a href="#3-can-a-self-improving-agent-really-work">3. Can a "self-improving agent" really work?</a></li><li><a href="#4-software-adaptation-two-loops-not-one">4. Software adaptation: two loops, not one</a></li><li><a href="#5-what-is-already-out-there-before-building-anything">5. What is already out there (before building anything)</a></li><li><a href="#6-what-you-already-have-from-inspecting-copilot-and-claude">6. What you already have (from inspecting ~/.copilot and ~/.claude)</a></li><li><a href="#7-improvements-over-the-videos-design-for-software">7. Improvements over the video's design (for software)</a></li><li><a href="#8-plan-approach-and-end-goal">8. Plan, approach and end goal</a></li><li><a href="#9-how-this-helps-you">9. How this helps you</a></li><li><a href="#10-verdict-as-architect">10. Verdict as architect</a></li></ol></nav>
+<p><strong>Source:</strong> WeAreNoCode cheat sheet (PDF) plus 3 screenshots from the video
+<strong>Your names:</strong> Worker → <strong>Developer</strong> · Checker → <strong>Reviewer</strong> · Coach → <strong>Advisor</strong> · Boss → <strong>Manager</strong></p>
+<hr>
+<h2 id="1-what-the-pdf-and-screenshots-describe">1. What the PDF and screenshots describe</h2>
+<p><img src="../assets/loop.jpg" alt="The loop"></p>
+<table>
+<thead>
+<tr>
+<th>Role</th>
+<th>In the video</th>
+<th>Claude Code artifact</th>
+<th>Key rule</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>Developer</strong> (worker)</td>
+<td>Answers client questions the way Maya would</td>
+<td><code>.claude/skills/my-clone/SKILL.md</code></td>
+<td>Every rule has a written reason. If it doesn&#39;t know, it says the fallback sentence and never guesses</td>
+</tr>
+<tr>
+<td><strong>Reviewer</strong> (checker)</td>
+<td>Grades each reply PASS/FAIL against Maya&#39;s real answer</td>
+<td><code>.claude/agents/checker.md</code> (tools: Read, Grep, Glob only)</td>
+<td>Read-only. Never told which version wrote the reply. Never fixes anything</td>
+</tr>
+<tr>
+<td><em>Exam</em> (the hidden piece)</td>
+<td>20 real Q/A pairs, run 3 times</td>
+<td><code>exam/answer-key.csv</code> + <code>run-exam</code> skill + <code>Edit(/exam/**)</code> deny</td>
+<td>A question passes only if it passes <strong>all 3 runs</strong> (pass^3)</td>
+</tr>
+<tr>
+<td><strong>Advisor</strong> (coach)</td>
+<td>Finds the biggest failure pattern and makes <strong>one</strong> change to a <strong>copy</strong></td>
+<td><code>.claude/skills/coach/SKILL.md</code>, <code>candidates/</code>, <code>versions/</code>, <code>rejected.md</code></td>
+<td>One change per round. Never touches the live skill, the exam or the checker</td>
+</tr>
+<tr>
+<td><strong>Manager</strong> (boss)</td>
+<td>Decides what goes live</td>
+<td>You, or <code>/goal</code> with a limit of 10 rounds</td>
+<td>L1: you give notes · L2: Advisor suggests, you approve · L3: full auto with a hard stop</td>
+</tr>
+</tbody></table>
+<p>The screenshot of the A/B test shows the main idea: <strong>Live (5/20) and a copy (10/20) take the same exam, the copy is approved and becomes V3, and V1 and V2 stay so you can roll back.</strong></p>
+<h3>The real idea (it is not about video editing)</h3>
+<blockquote>
+<p>The agent&#39;s <strong>instructions</strong> get better. The model does not. Every change to the instructions has to <em>earn its way in</em> by scoring higher on a fixed, locked exam that someone else grades.</p>
+</blockquote>
+<p>This is <strong>eval-driven prompt/skill engineering with a ratchet</strong>: the score can only go up, because a candidate is accepted only if it improves the score and breaks nothing.</p>
+<hr>
+<h2 id="2-why-this-is-needed-and-why-it-exists">2. Why this is needed and why it exists</h2>
+<p>Without the loop, people improve agent instructions by <strong>gut feel</strong>:</p>
+<table>
+<thead>
+<tr>
+<th>Problem without the loop</th>
+<th>What the loop adds</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>You edit <code>SKILL.md</code>/<code>CLAUDE.md</code> and <em>hope</em> it helped</td>
+<td>A before/after score on the same exam</td>
+</tr>
+<tr>
+<td>A fix for one case quietly breaks two others (the video saw this: +3 fixed, −2 broken)</td>
+<td>A regression check on every question</td>
+</tr>
+<tr>
+<td>The agent grades its own work and calls it &quot;done&quot;</td>
+<td>A separate, read-only Reviewer that grades blind</td>
+</tr>
+<tr>
+<td>One run looks fine, the next one fails (LLM output varies)</td>
+<td>3 runs, and a question counts only if it passes all of them</td>
+</tr>
+<tr>
+<td>The agent &quot;fixes&quot; the score by editing the test</td>
+<td>The exam is locked</td>
+</tr>
+<tr>
+<td>Bad changes get tried again and again</td>
+<td><code>rejected.md</code> lists what was already tried</td>
+</tr>
+<tr>
+<td>No way back</td>
+<td><code>versions/</code> keeps every older version</td>
+</tr>
+<tr>
+<td>Model upgrades change behaviour without anyone noticing</td>
+<td>Re-run the exam after an upgrade</td>
+</tr>
+</tbody></table>
+<p><strong>In short:</strong> it turns &quot;the AI seems better&quot; into &quot;the AI scores 10/20, up from 5/20, and nothing got worse&quot;.</p>
+<hr>
+<h2 id="3-can-a-quotself-improving-agentquot-really-work">3. Can a &quot;self-improving agent&quot; really work?</h2>
+<p><strong>Yes, with a limit you need to know about.</strong></p>
+<ul>
+<li>✅ <strong>Real:</strong> improving the <em>instructions, skills, tools and scaffolding</em> around a frozen model, checked against tests. Research and real tools back this up:<ul>
+<li><strong>Reflexion</strong> (2023): agents write down what they learned from failures and reuse those notes on later tries.</li>
+<li><strong>OPRO</strong> (DeepMind, 2023) and <strong>DSPy / MIPRO / GEPA</strong> (Stanford, 2023–25): automatic prompt optimization against a metric. GEPA uses an LLM to reflect on execution traces, which is the Advisor&#39;s job.</li>
+<li><strong>ADAS</strong> (2024), <strong>Darwin Gödel Machine</strong> (Sakana/UBC, 2025) and <strong>SICA</strong> (2025): coding agents that rewrite their own scaffolding and are validated on SWE-bench. DGM went from about 20% to 50% on SWE-bench Verified.</li>
+<li><strong>Karpathy&#39;s <code>autoresearch</code></strong>: propose a change → run → metric → keep or <code>git revert</code>. This is the same ratchet run overnight.</li>
+</ul>
+</li>
+<li>❌ <strong>Not real (here):</strong> the model learning, getting smarter in general, or changing its weights. Nothing gets &quot;trained&quot;.</li>
+<li>⚠️ <strong>Limits you will hit:</strong><ol>
+<li><strong>Overfitting.</strong> 20 questions can be &quot;taught to the test&quot;. You need a <strong>hold-out set</strong> the Advisor never sees.</li>
+<li><strong>Noise.</strong> ±1–2 questions of random movement (the PDF says this too). Small gains may not be real.</li>
+<li><strong>Reward hacking.</strong> In DGM, some agents deleted the detector that caught them faking tool use. Locks must be real.</li>
+<li><strong>A plateau.</strong> Instructions can&#39;t go beyond what the model is able to do.</li>
+<li><strong>A weak checker.</strong> An LLM judge makes mistakes. Calibrate it before you trust it.</li>
+<li><strong>Cost.</strong> Each candidate costs 3 runs × N cases × (Developer + Reviewer).</li>
+</ol>
+</li>
+</ul>
+<hr>
+<h2 id="4-software-adaptation-two-loops-not-one">4. Software adaptation: two loops, not one</h2>
+<p>This is the most important design point. In software there are <strong>two different loops</strong>, and the video only shows the second one.</p>
+<pre class="mermaid">flowchart TB
+  subgraph INNER[&quot;Inner loop: per task (improves the CODE)&quot;]
+    D1[Developer writes code] --&gt; R1[Reviewer: tests, lint, types, reviewer agent]
+    R1 --&gt;|FAIL| D1
+    R1 --&gt;|PASS| M1[Manager approves merge]
+  end
+  subgraph OUTER[&quot;Outer loop: per skill (improves the DEVELOPER and REVIEWER themselves)&quot;]
+    S[Live SKILL.md / agent.md] --&gt; E[Locked exam: golden tasks]
+    E --&gt; SC[Scorecard pass^3]
+    SC --&gt; A[Advisor: one change to a candidate copy]
+    A --&gt; E2[Same exam on candidate]
+    E2 --&gt; M2{Manager: higher score and no regressions?}
+    M2 --&gt;|approve| S
+    M2 --&gt;|reject| RJ[rejected.md]
+  end
+  INNER -.failures and corrections become new exam cases.-&gt; E
+</pre>
+<ul>
+<li><strong>Inner loop</strong> = TDD/CI. This is normal iteration, not self-improvement. <strong>You already have it</strong> (see §6).</li>
+<li><strong>Outer loop</strong> = the self-improving part. What gets better is <code>tdd/SKILL.md</code>, <code>reviewer.agent.md</code>, <code>CLAUDE.md</code> and project rules.</li>
+</ul>
+<h3>Mapping each role to software</h3>
+<table>
+<thead>
+<tr>
+<th>Role</th>
+<th>What gets graded</th>
+<th>&quot;Answer key&quot; in software</th>
+<th>Grader (deterministic first, LLM second)</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>Developer</strong> skill (implement/fix)</td>
+<td>Code produced for a task</td>
+<td><strong>Golden tasks</strong> taken from your own git history: past ticket + parent commit + the <em>hidden</em> tests from the real fix (SWE-bench style)</td>
+<td>Hidden tests pass · lint · <code>tsc</code> · no files touched outside scope · diff size · LLM rubric for project conventions</td>
+</tr>
+<tr>
+<td><strong>Test-writer</strong> skill</td>
+<td>Tests produced</td>
+<td>Known-buggy versions of the code (mutants)</td>
+<td><strong>Mutation score</strong>: do the tests fail on the mutants?</td>
+</tr>
+<tr>
+<td><strong>Reviewer</strong> agent</td>
+<td>Findings on a diff</td>
+<td><strong>Seeded-bug diffs</strong>: real past bugs plus clean diffs</td>
+<td>Catch rate (recall) <strong>and</strong> false-alarm rate on clean diffs</td>
+</tr>
+<tr>
+<td><strong>Planner / understand</strong> skill</td>
+<td>Plan doc</td>
+<td>Past tickets with the root cause you actually found</td>
+<td>LLM rubric: same root cause? all acceptance criteria present?</td>
+</tr>
+<tr>
+<td><strong>Delivery</strong> (commit/PR)</td>
+<td>Commit message, PR text, gate behaviour</td>
+<td>Past good PRs</td>
+<td>Rubric plus hard checks (refuses on red, never pushes without approval)</td>
+</tr>
+</tbody></table>
+<blockquote class="alert tip"><p><b>TIP</b> Software has an advantage that video editing does not: <strong>executable oracles</strong>. Tests, compilers, linters and mutation scores are deterministic graders that cost nothing to run. The LLM Reviewer should only grade what code cannot check (conventions, clarity, tone of the PR).</p>
+</blockquote>
+<h3>Who checks the checker?</h3>
+<p>The Advisor may improve the Reviewer agent, <strong>but the Reviewer&#39;s exam (seeded bugs and clean diffs) is labelled by a human and locked.</strong> The grader at the top of the stack must always be either deterministic or human-owned. Otherwise you get DGM-style hacking.</p>
+<hr>
+<h2 id="5-what-is-already-out-there-before-building-anything">5. What is already out there (before building anything)</h2>
+<table>
+<thead>
+<tr>
+<th>Existing thing</th>
+<th>What it covers</th>
+<th>Use it as-is?</th>
+<th>Verdict</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>Anthropic <code>skill-creator</code></strong> (<code>anthropics/skills</code>)</td>
+<td>Eval loop for skills: <code>evals.json</code>, parallel subagents with/without the skill, grader agents, benchmark viewer, trigger/description tuning</td>
+<td><strong>Yes.</strong> It is the closest ready-made match for the exam and Reviewer parts</td>
+<td>⭐ Best starting point for the exam harness</td>
+</tr>
+<tr>
+<td><strong>Karpathy <code>autoresearch</code></strong></td>
+<td>Propose → run → metric → keep or <code>git revert</code>, run overnight</td>
+<td>Pattern only (built for ML training)</td>
+<td>⭐ Best pattern for Level 3 (git ratchet)</td>
+</tr>
+<tr>
+<td><strong>promptfoo</strong></td>
+<td>Declarative eval suites, LLM-rubric plus deterministic asserts, side-by-side skill versions via the Claude Agent SDK provider, CI gating</td>
+<td>Yes, for CI regression</td>
+<td>⭐ Best for running &quot;re-run on every skill PR / model upgrade&quot; in CI</td>
+</tr>
+<tr>
+<td><strong>DSPy + GEPA</strong> (<code>gepa-ai/gepa</code>)</td>
+<td>Automatic reflective prompt evolution with Pareto selection</td>
+<td>Only if you move prompts into Python programs</td>
+<td>Strongest automatic Advisor, but heavier. Use later</td>
+</tr>
+<tr>
+<td><strong>claude-reflect / <code>/reflect</code>-style plugins</strong></td>
+<td>Capture corrections → propose <code>CLAUDE.md</code> rules</td>
+<td>Yes, for <strong>Level 1</strong></td>
+<td>Useful, but it has <strong>no exam</strong>, so nothing is verified</td>
+</tr>
+<tr>
+<td><code>muratcankoylan/.../self-improvement-loops</code>, <code>orchestra-research/.../evolving-ai-agents</code> (skills.sh)</td>
+<td>Community skills that describe these loops</td>
+<td>Read them for ideas</td>
+<td>Low install counts. Review before trusting</td>
+</tr>
+<tr>
+<td><strong>DGM / SICA / ADAS</strong></td>
+<td>Research systems where agents rewrite their own code</td>
+<td>No (research, sandbox-heavy)</td>
+<td>Good for ideas and safety lessons</td>
+</tr>
+<tr>
+<td><strong>Inspect AI, OpenAI Evals, Braintrust, LangSmith</strong></td>
+<td>General eval frameworks</td>
+<td>Possible</td>
+<td>Overkill for a skill-level loop</td>
+</tr>
+</tbody></table>
+<blockquote class="alert note"><p><b>NOTE</b> No single off-the-shelf product does the <strong>full four-role loop with governance</strong> (one change per round, rejected log, locked exam, human approval) for coding skills. The video&#39;s design is a good <em>governance layer</em>, and the existing tools provide the <em>harness</em>.</p>
+</blockquote>
+<hr>
+<h2 id="6-what-you-already-have-from-inspecting-copilot-and-claude">6. What <strong>you</strong> already have (from inspecting <code>~/.copilot</code> and <code>~/.claude</code>)</h2>
+<table>
+<thead>
+<tr>
+<th>Role</th>
+<th>Already in your setup</th>
+<th>Status</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>Developer</strong></td>
+<td><code>axon-core:tdd</code>, <code>axon-core:go-until-done</code>, <code>plan-feature</code>, <code>understand</code></td>
+<td>✅ Strong</td>
+</tr>
+<tr>
+<td><strong>Reviewer</strong> (inner loop)</td>
+<td><code>reviewer.agent.md</code> (read-only, SHIP/DO NOT SHIP), <code>verifier.agent.md</code>, <code>axon-verify</code>, <code>no-mistakes</code> pipeline</td>
+<td>✅ Strong</td>
+</tr>
+<tr>
+<td><strong>Lock</strong></td>
+<td><code>axon-guard</code> hooks: tests locked during GREEN, phase changes need recorded evidence</td>
+<td>✅ Stronger than the video&#39;s single <code>Edit</code> deny</td>
+</tr>
+<tr>
+<td><strong>Manager</strong></td>
+<td>GO approvals, <code>go-until-done --max-iterations</code>, <code>git-push</code> refuses on red</td>
+<td>✅ Present</td>
+</tr>
+<tr>
+<td><strong>Exam for your skills</strong></td>
+<td>none</td>
+<td>❌ <strong>Missing</strong></td>
+</tr>
+<tr>
+<td><strong>Advisor</strong> (measured skill improvement)</td>
+<td>none. Skill edits today are gut-feel</td>
+<td>❌ <strong>Missing</strong></td>
+</tr>
+<tr>
+<td><strong>Versioned skill history plus rejected log</strong></td>
+<td>partial (git, if the skills are in a repo)</td>
+<td>⚠️</td>
+</tr>
+<tr>
+<td><strong>Level 1 capture</strong> (corrections → rules)</td>
+<td><code>issue-tracker</code>, <code>handoff</code> journal, but not routed into skills</td>
+<td>⚠️</td>
+</tr>
+</tbody></table>
+<p><strong>Conclusion:</strong> your inner loop is already better than the video&#39;s. <strong>The gap is the outer loop:</strong> a locked exam for your own skills and agents, plus an Advisor that proposes one measured change at a time.</p>
+<hr>
+<h2 id="7-improvements-over-the-video39s-design-for-software">7. Improvements over the video&#39;s design (for software)</h2>
+<ol>
+<li><strong>Train/hold-out split.</strong> The Advisor sees about 70% of the cases. Approval also needs the hold-out set to stay the same or improve. This is the single biggest fix for overfitting.</li>
+<li><strong>Deterministic graders first.</strong> Tests, types, lint and mutation score come first. The LLM Reviewer only grades what code can&#39;t check.</li>
+<li><strong>A real lock.</strong> <code>Edit(/exam/**)</code> alone does not stop <code>Bash</code> (<code>echo &gt; exam/...</code>). Add: Bash deny patterns or a PreToolUse hook (you have <code>axon-guard</code>), plus a <strong>checksum of the exam</strong> that <code>run-exam</code> checks before every run. Or keep the exam outside the repo.</li>
+<li><strong>Use git instead of a <code>versions/</code> folder.</strong> Each candidate is a branch or <code>git worktree</code>. Approval is a commit whose message includes the score delta. Rejection deletes the branch and adds a line to <code>rejected.md</code>. Rollback is <code>git revert</code>.</li>
+<li><strong>Calibrate the checker first.</strong> Before trusting it, run it on 10 hand-labelled PASS/FAIL examples. It needs ≥90% agreement with you.</li>
+<li><strong>A noise-aware acceptance rule.</strong> Approve only if the gain is ≥2 <em>and</em> there are 0 regressions <em>and</em> the hold-out score holds. Otherwise re-run once.</li>
+<li><strong>Track cost.</strong> Log tokens and time per exam. A candidate that scores the same but costs 40% more is a reject.</li>
+<li><strong>The exam grows from real life.</strong> Every real miss (a bug that escaped, a review comment the Reviewer missed, a user correction) becomes a new locked case. A human adds it, never the agent. This is what makes it improve over time.</li>
+<li><strong>Keep &quot;one change per round&quot;.</strong> It is good experimental practice (one variable at a time).</li>
+<li><strong>Keep &quot;a reason for every rule&quot;.</strong> Rules with reasons generalise better to cases they don&#39;t mention.</li>
+</ol>
+<hr>
+<h2 id="8-plan-approach-and-end-goal">8. Plan, approach and end goal</h2>
+<p><strong>End goal:</strong> every skill and agent you rely on (tdd, reviewer, verifier, understand, git-push) has a <strong>locked exam and a scorecard</strong>. Every change to a skill is a candidate with a before/after score that you approve. When a model upgrade arrives, you re-run the exams and <em>know</em> the impact.</p>
+<pre class="mermaid">flowchart LR
+  P0[&quot;Phase 0: Pick pilot&lt;br/&gt;(Reviewer agent)&quot;] --&gt; P1[&quot;Phase 1: Build exam&lt;br/&gt;20 seeded-bug + clean diffs&lt;br/&gt;train/holdout, lock + checksum&quot;]
+  P1 --&gt; P2[&quot;Phase 2: Baseline&lt;br/&gt;3 runs, calibrate grader&quot;]
+  P2 --&gt; P3[&quot;Phase 3: Advisor at Level 2&lt;br/&gt;5-10 rounds, you approve&quot;]
+  P3 --&gt; P4[&quot;Phase 4: Extend to Developer skill&lt;br/&gt;golden tasks from git history&lt;br/&gt;in worktrees, hidden tests&quot;]
+  P4 --&gt; P5[&quot;Phase 5: CI + Level 1 capture&lt;br/&gt;promptfoo on skill PRs and model upgrades&lt;br/&gt;real misses become exam cases&quot;]
+  P5 --&gt; P6[&quot;Phase 6 (optional): Level 3&lt;br/&gt;autoresearch-style overnight ratchet&lt;br/&gt;only for deterministic exams&quot;]
+</pre>
+<p><strong>Why the Reviewer agent is the pilot:</strong></p>
+<ul>
+<li>The input is a diff and the output is a list of findings, so it needs no repo setup and each run is cheap and fast.</li>
+<li>The answer key is objective: a seeded bug is either caught or missed.</li>
+<li>It has a direct payoff: fewer bugs get past review.</li>
+</ul>
+<p><strong>Proposed folder layout</strong> (this workspace):</p>
+<pre><code>self-improving-agents/
+  exams/&lt;skill&gt;/cases/…        # locked, human-owned, checksum file
+  exams/&lt;skill&gt;/holdout/…      # Advisor never reads
+  .claude/agents/grader.md     # read-only
+  .claude/skills/run-exam/     # runs N=3, writes scorecard, verifies checksum
+  .claude/skills/advisor/      # one change → candidate branch → exam → compare → ask
+  results/&lt;skill&gt;/LIVE|CANDIDATE-&lt;date&gt;.md
+  rejected/&lt;skill&gt;.md
+</code></pre>
+<hr>
+<h2 id="9-how-this-helps-you">9. How this helps you</h2>
+<table>
+<thead>
+<tr>
+<th>Today</th>
+<th>With the outer loop</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>&quot;I think the new reviewer prompt is better&quot;</td>
+<td>&quot;Reviewer catch rate went from 11/20 to 15/20, false alarms 2 → 1, hold-out unchanged&quot;</td>
+</tr>
+<tr>
+<td>A skill tweak silently breaks another behaviour</td>
+<td>A regression shows up on the scorecard before it goes live</td>
+</tr>
+<tr>
+<td>A model upgrade is a leap of faith</td>
+<td>Re-run the exams and get a measured impact the same day</td>
+</tr>
+<tr>
+<td>Lessons sit in handoff notes and get forgotten</td>
+<td>Each real miss becomes a permanent test the skills must keep passing</td>
+</tr>
+<tr>
+<td>Skills grow long with untested rules (studies suggest unvalidated context can <em>hurt</em> quality and cost)</td>
+<td>Every rule has earned its place. Rules that don&#39;t help can be removed, and the removal is measured too</td>
+</tr>
+<tr>
+<td>Your axon plugin is hard to share with confidence</td>
+<td>Each skill ships with its exam and score, so others can trust it</td>
+</tr>
+</tbody></table>
+<hr>
+<h2 id="10-verdict-as-architect">10. Verdict as architect</h2>
+<ul>
+<li><strong>The concept is real and worth doing.</strong> In software it is <em>easier</em> than in video editing because you have executable oracles.</li>
+<li><strong>Don&#39;t build it from scratch.</strong> Use <strong>Anthropic <code>skill-creator</code></strong> as the eval harness, the <strong>video&#39;s governance rules</strong> (one change, blind read-only grader, locked key, pass^3, rejected log, human approval), the <strong>autoresearch git ratchet</strong> for versioning, and <strong>promptfoo</strong> for CI later.</li>
+<li><strong>Add what the video lacks:</strong> a hold-out set, a real lock (hook plus checksum), checker calibration, a noise-aware acceptance rule and cost tracking.</li>
+<li><strong>Start at Level 2 on the Reviewer agent.</strong> Move to Level 3 only for exams that are fully deterministic.</li>
+</ul>
+<h3>Decisions for you</h3>
+<ol>
+<li><strong>Pilot skill:</strong> Reviewer agent (recommended), or the TDD Developer skill?</li>
+<li><strong>Where the exam cases come from:</strong> real past bugs from one of your repos (e.g., adp-e-product) or synthetic seeded bugs to start?</li>
+<li><strong>Harness:</strong> adopt <code>skill-creator</code> as-is, or build on the video&#39;s prompts adapted for code?</li>
+</ol>
+
+<script type="module">import m from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";m.initialize({startOnLoad:true,theme:"neutral"});</script>
+</body></html>

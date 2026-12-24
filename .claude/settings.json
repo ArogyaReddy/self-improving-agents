@@ -1,0 +1,43 @@
+{
+  "permissions": {
+    "deny": [
+      "Edit(/exams/**)",
+      "Write(/exams/**)",
+      "Edit(/tools/decide.py)",
+      "Write(/tools/decide.py)",
+      "Edit(/tools/checksum.py)",
+      "Write(/tools/checksum.py)",
+      "Edit(/kit/agents/axon-reviewer.md)",
+      "Write(/kit/agents/axon-reviewer.md)",
+      "Edit(/.claude/agents/axon-reviewer.md)",
+      "Write(/.claude/agents/axon-reviewer.md)",
+      "Edit(/.github/agents/axon-reviewer.agent.md)",
+      "Write(/.github/agents/axon-reviewer.agent.md)"
+    ]
+  },
+  "sandbox": {
+    "filesystem": {
+      "denyWrite": [
+        "exams",
+        "tools/decide.py",
+        "tools/checksum.py",
+        "kit/agents/axon-reviewer.md",
+        ".claude/agents/axon-reviewer.md",
+        ".github/agents/axon-reviewer.agent.md"
+      ]
+    }
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR/.claude/hooks/guard-exams.sh\""
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,329 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>How Each Role Knows What to Do (Reviewer, Advisor, Manager)</title><style>body{font:15px/1.6 -apple-system,Segoe UI,Roboto,sans-serif;max-width:980px;margin:2rem auto;padding:0 1.2rem;color:#1f2328}
+h1,h2,h3{line-height:1.25}h1{border-bottom:2px solid #d0d7de;padding-bottom:.3em}h2{border-bottom:1px solid #d0d7de;padding-bottom:.25em;margin-top:2em}
+table{border-collapse:collapse;width:100%;margin:1em 0;font-size:14px}th,td{border:1px solid #d0d7de;padding:6px 10px;vertical-align:top}th{background:#f6f8fa;text-align:left}tr:nth-child(even) td{background:#fbfcfd}
+code{background:#eff1f3;padding:.1em .35em;border-radius:4px;font-size:90%}pre{background:#f6f8fa;padding:12px;border-radius:6px;overflow:auto}pre code{background:none;padding:0}
+blockquote{margin:1em 0;padding:.4em 1em;border-left:4px solid #d0d7de;color:#57606a}
+.alert{color:#1f2328;border-radius:4px}.note{border-color:#0969da;background:#ddf4ff}.tip{border-color:#1a7f37;background:#dafbe1}.important{border-color:#8250df;background:#fbefff}.warning{border-color:#9a6700;background:#fff8c5}.caution{border-color:#cf222e;background:#ffebe9}
+img{max-width:100%;border-radius:6px}pre.mermaid{background:none;text-align:center}
+nav.toc{background:#f6f8fa;border:1px solid #d0d7de;border-radius:6px;padding:.6em 1.2em;font-size:14px}nav.toc a{text-decoration:none}
+@media print{nav.toc{display:none}body{max-width:none}}</style></head><body><h1>How Each Role Knows What to Do (Reviewer, Advisor, Manager)</h1><nav class="toc"><b>Contents</b><ol><li><a href="#0-the-one-idea-that-answers-everything">0. The one idea that answers everything</a></li><li><a href="#1-two-loops-two-different-reviewers">1. Two loops = two different "reviewers"</a></li><li><a href="#2-the-reviewer-exam-grader">2. The Reviewer (exam grader)</a></li><li><a href="#3-the-advisor">3. The Advisor</a></li><li><a href="#4-the-manager">4. The Manager</a></li><li><a href="#5-one-page-summary">5. One-page summary</a></li><li><a href="#6-what-the-pdf-leaves-out">6. What the PDF leaves out</a></li></ol></nav>
+<blockquote>
+<p>Answers to: &quot;How does the Reviewer, Advisor and Manager know what to check, what to fix and what the existing code is, when requirements change every time?&quot;</p>
+</blockquote>
+<hr>
+<h2 id="0-the-one-idea-that-answers-everything">0. The one idea that answers everything</h2>
+<p><strong>The self-improving loop does NOT review your feature. It reviews your Developer&#39;s way of working.</strong></p>
+<p>There are three separate kinds of knowledge, stored in three separate places:</p>
+<table>
+<thead>
+<tr>
+<th>Knowledge</th>
+<th>Example</th>
+<th>Where it lives</th>
+<th>Changes how often</th>
+<th>Who reads it</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>A. The requirement</strong> (WHAT to build)</td>
+<td>&quot;Add a rush-fee of 30% for jobs under 3 days&quot;</td>
+<td>The ticket / plan doc / acceptance criteria</td>
+<td><strong>Every task</strong></td>
+<td>Developer (and the inner-loop reviewer)</td>
+</tr>
+<tr>
+<td><strong>B. The project context</strong> (WHAT EXISTS)</td>
+<td>Code, architecture, conventions, GraphQL-not-SQL rule</td>
+<td>The repo itself + <code>CLAUDE.md</code> + <code>.claude/rules/</code></td>
+<td>Slowly, as the code grows</td>
+<td>Developer reads it <strong>live</strong> at the start of every task</td>
+</tr>
+<tr>
+<td><strong>C. The skill</strong> (HOW to work)</td>
+<td>&quot;Write a failing test first. Run <code>tsc</code> before saying done. Read callers of a changed function.&quot;</td>
+<td><code>SKILL.md</code> / <code>agent.md</code></td>
+<td>Only when the <strong>Advisor</strong> proposes a change and the <strong>Manager</strong> approves it</td>
+<td>Developer follows it; Advisor edits a copy of it</td>
+</tr>
+</tbody></table>
+<p><strong>The self-improving loop improves C only.</strong>
+A changes every time, and that is fine. The loop is built so that a changing A does not matter (explained below).
+B is not &quot;known&quot; in advance by any role. The Developer discovers it every time by reading the repo.</p>
+<hr>
+<h2 id="1-two-loops-two-different-quotreviewersquot">1. Two loops = two different &quot;reviewers&quot;</h2>
+<p>People get confused here because the word &quot;Reviewer&quot; is used for two different jobs.</p>
+<pre class="mermaid">flowchart TB
+  subgraph INNER[&quot;INNER LOOP: today&#39;s real task&quot;]
+    T[&quot;Ticket / plan doc&lt;br/&gt;(requirement A, new every time)&quot;] --&gt; DEV1[&quot;Developer&lt;br/&gt;reads repo + CLAUDE.md (B)&lt;br/&gt;follows SKILL.md (C)&quot;]
+    DEV1 --&gt; REV1[&quot;Task reviewer&lt;br/&gt;(your reviewer.agent.md + tests)&lt;br/&gt;checks against THIS ticket&#39;s acceptance criteria&quot;]
+    REV1 --&gt;|SHIP| MERGE[&quot;You merge&quot;]
+  end
+  subgraph OUTER[&quot;OUTER LOOP: improving the Developer&quot;]
+    EXAM[&quot;Locked exam: 20 past tasks&lt;br/&gt;each with its OWN requirement + OWN expected result&quot;] --&gt; DEV2[&quot;Developer (live or candidate SKILL.md)&quot;]
+    DEV2 --&gt; GRADER[&quot;Exam grader&lt;br/&gt;checks each case against THAT case&#39;s answer key&quot;]
+    GRADER --&gt; SCORE[&quot;Scorecard 12/20&quot;]
+    SCORE --&gt; ADV[&quot;Advisor: one change to a COPY of SKILL.md&quot;]
+    ADV --&gt; MGR{&quot;Manager: approve / reject&quot;}
+  end
+  MERGE -. &quot;a real miss becomes a new exam case (added by a human)&quot; .-&gt; EXAM
+</pre>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Task reviewer (inner loop)</th>
+<th>Exam grader (outer loop, the &quot;Reviewer&quot; in the video)</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Reviews</td>
+<td>Today&#39;s diff</td>
+<td>The Developer&#39;s output on past exam cases</td>
+</tr>
+<tr>
+<td>Checks against</td>
+<td><strong>Today&#39;s</strong> acceptance criteria (from the plan doc / ticket)</td>
+<td><strong>That case&#39;s</strong> locked answer key</td>
+</tr>
+<tr>
+<td>Requirement changes?</td>
+<td>Yes, every task. It is handed the new criteria each time</td>
+<td>No. Each case is frozen forever</td>
+</tr>
+<tr>
+<td>You already have it?</td>
+<td>Yes: <code>reviewer.agent.md</code>, <code>verifier.agent.md</code>, <code>axon-verify</code></td>
+<td>No, this is what needs to be built</td>
+</tr>
+</tbody></table>
+<hr>
+<h2 id="2-the-reviewer-exam-grader">2. The Reviewer (exam grader)</h2>
+<h3>How does it know WHAT to review?</h3>
+<p>It is handed exactly two things per exam case, nothing else:</p>
+<ol>
+<li>The Developer&#39;s output for that case (the diff, the test results, the reply).</li>
+<li>That case&#39;s <strong>answer key</strong>.</li>
+</ol>
+<p>It does not read your current feature, your backlog or your ticket queue. It reviews <strong>one exam case at a time</strong>.</p>
+<h3>&quot;Doesn&#39;t the requirement change each time?&quot;</h3>
+<p><strong>No, not for the grader.</strong> Each exam case is a <strong>complete, frozen package</strong> that carries its own requirement:</p>
+<pre><code>exams/developer/cases/case-07/
+  requirement.md      # &quot;Discount must round half-up to integer cents&quot;  (the requirement of THAT case)
+  repo-snapshot       # git commit SHA of the code BEFORE the real fix
+  hidden-tests/       # the tests from the real fix commit (Developer never sees them)
+  rubric.md           # human-written: &quot;must not use floats for money&quot;, &quot;must touch only pricing/*&quot;
+</code></pre>
+<p>Twenty cases = twenty different requirements. That is on purpose. It works like a <strong>driving test</strong>: every test route is different, but they all measure the same skill (driving). The route changing does not break the test, because each route has its own correct answer.</p>
+<p>In Maya&#39;s case: each question (&quot;How long does an edit take?&quot;, &quot;Can I get a refund?&quot;) is a different requirement, and each has its own correct answer in <code>answer-key.csv</code>.</p>
+<h3>How does it know what to check AGAINST?</h3>
+<p>Against the answer key of that case, which <strong>a human created</strong> from real history:</p>
+<ul>
+<li><strong>Code cases:</strong> take a past bug or feature from git. The requirement is the ticket text. The code is the commit before the fix. The answer key is the tests from the real fix plus a short human rubric.</li>
+<li><strong>Reviewer-agent cases:</strong> take a past diff with a known bug. The answer key is &quot;the bug is on line 42: float rounding&quot;.</li>
+<li><strong>Maya cases:</strong> the answer key is what Maya really replied.</li>
+</ul>
+<p>The grader never decides what &quot;correct&quot; means. A human did that once, when writing the case.</p>
+<h3>How does it grade and score?</h3>
+<table>
+<thead>
+<tr>
+<th>Step</th>
+<th>Rule</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>1. Deterministic checks first</td>
+<td>Hidden tests pass? <code>tsc</code> clean? Lint clean? Only allowed files touched? Any of these fails → <strong>FAIL</strong></td>
+</tr>
+<tr>
+<td>2. LLM rubric second</td>
+<td>Only for what code can&#39;t check (convention followed, no invented behaviour). Result: PASS / FAIL + a one-line reason</td>
+</tr>
+<tr>
+<td>3. 3 runs</td>
+<td>Every case runs 3 times with a fresh Developer each time</td>
+</tr>
+<tr>
+<td>4. Case score</td>
+<td>A case counts as passed <strong>only if it passes all 3 runs</strong></td>
+</tr>
+<tr>
+<td>5. Total score</td>
+<td>Passed cases / total cases, e.g. <strong>12/20</strong> → written to a scorecard file</td>
+</tr>
+</tbody></table>
+<hr>
+<h2 id="3-the-advisor">3. The Advisor</h2>
+<h3>How does it know WHAT to fix?</h3>
+<p>It reads <strong>the scorecard and the failure evidence</strong>, never the requirements directly:</p>
+<ul>
+<li>Which cases failed, in which runs</li>
+<li>The grader&#39;s one-line reason for each failure</li>
+<li>The Developer&#39;s transcript for the failed runs (what it read, what it ran, what it skipped)</li>
+<li><code>rejected.md</code> (changes that were already tried and failed)</li>
+</ul>
+<h3>What does it fix?</h3>
+<p><strong>Only the Developer&#39;s skill file (C). It never fixes code. It never fixes the product. It never edits the exam or the grader.</strong></p>
+<p>It looks for a <strong>pattern that repeats across different cases</strong>, for example:</p>
+<table>
+<thead>
+<tr>
+<th>Failure reasons across cases</th>
+<th>Pattern the Advisor finds</th>
+<th>One change to a COPY of SKILL.md</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>case-03: &quot;used float for money&quot; · case-11: &quot;rounding wrong&quot; · case-17: &quot;0.1+0.2 bug&quot;</td>
+<td>Developer doesn&#39;t know the money rule</td>
+<td>Add: &quot;Money is integer cents, half-up rounding, because floats lose cents&quot;</td>
+</tr>
+<tr>
+<td>case-05, 09, 14: &quot;hidden test failed: caller broke&quot;</td>
+<td>Developer changes a function without checking callers</td>
+<td>Add: &quot;Before changing a function signature, grep for all callers and update them&quot;</td>
+</tr>
+<tr>
+<td>case-02, 08: &quot;declared done but <code>tsc</code> fails&quot;</td>
+<td>Developer skips verification</td>
+<td>Add: &quot;Run <code>tsc</code> and the tests before saying done&quot;</td>
+</tr>
+</tbody></table>
+<h3>&quot;Doesn&#39;t the requirement change each time?&quot;</h3>
+<p><strong>Yes, and that is exactly why the Advisor must fix habits, not requirements.</strong>
+A rule like &quot;rush fee is 30%&quot; only helps one case. That is overfitting, and it gets caught:</p>
+<ul>
+<li>The <strong>hold-out cases</strong> (which the Advisor never sees) won&#39;t improve, so the Manager rejects it.</li>
+<li>A rule like &quot;check callers before changing a signature&quot; helps every future requirement. That is what survives.</li>
+</ul>
+<p><strong>What the Advisor learns is HOW to work, so it still applies when the next requirement is different.</strong></p>
+<h3>How does it know the existing code and functionality?</h3>
+<p><strong>It doesn&#39;t need to know your whole codebase, and it should not try.</strong></p>
+<ul>
+<li>The <strong>Developer</strong> is the one who reads the existing code, every time, live, from the repo snapshot of each case (and from your real repo during real tasks).</li>
+<li>The <strong>Advisor</strong> only needs to see <strong>where the Developer went wrong</strong> in that code. It gets this from the transcript and the grader&#39;s reason. If it needs more detail, it may open the case&#39;s repo snapshot <strong>read-only</strong>.</li>
+<li>Project-specific knowledge (&quot;we use GraphQL, not raw SQL&quot;) belongs in <code>CLAUDE.md</code> / project rules (B), which the Developer reads at the start of every task. The Advisor may <em>propose</em> a line for that file, but only through the same approve/reject gate.</li>
+</ul>
+<hr>
+<h2 id="4-the-manager">4. The Manager</h2>
+<h3>What does the Manager understand?</h3>
+<p><strong>The Manager does not read code, does not understand features and does not fix anything.</strong> It makes <strong>one decision per round: approve or reject</strong>.</p>
+<p>In the video, the Manager is <strong>you</strong> (Level 1 and 2), or an automatic rule you wrote (Level 3 <code>/goal</code>).</p>
+<h3>What does it decide on?</h3>
+<p>Only numbers and a short summary the Advisor shows it:</p>
+<table>
+<thead>
+<tr>
+<th>Input</th>
+<th>Example</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>The one change, in plain English</td>
+<td>&quot;Added rule: run <code>tsc</code> before saying done&quot;</td>
+</tr>
+<tr>
+<td>Old score (LIVE)</td>
+<td>12/20</td>
+</tr>
+<tr>
+<td>New score (CANDIDATE)</td>
+<td>14/20</td>
+</tr>
+<tr>
+<td>Cases that got worse</td>
+<td>none</td>
+</tr>
+<tr>
+<td>Hold-out score</td>
+<td>4/6 → 4/6 (no drop)</td>
+</tr>
+<tr>
+<td>Cost</td>
+<td>+5% tokens</td>
+</tr>
+</tbody></table>
+<p><strong>Decision rule:</strong> approve only if the score went up, nothing got worse, the hold-out score did not drop and the cost is acceptable. Otherwise reject.</p>
+<h3>&quot;How does the Manager know what to fix in the Developer?&quot;</h3>
+<p><strong>It doesn&#39;t fix the Developer. The roles are deliberately split:</strong></p>
+<ul>
+<li><strong>Advisor</strong> = proposes (it sees the details)</li>
+<li><strong>Manager</strong> = decides (it sees the evidence)</li>
+<li><strong>Developer</strong> = does the work (it sees the code)</li>
+<li><strong>Grader</strong> = measures (it sees only the output and the answer key)</li>
+</ul>
+<p>No role does two jobs. That split is what stops the system from grading and approving its own work.</p>
+<h3>How does it know the existing Developer?</h3>
+<p>The Manager knows exactly three things:</p>
+<ol>
+<li>The <strong>live</strong> <code>SKILL.md</code> (the current Developer)</li>
+<li>The <strong>LIVE scorecard</strong> (how good the current Developer is)</li>
+<li>The <strong>version history</strong> in git (every approved change, with its score delta, so any version can be restored)</li>
+</ol>
+<h3>Who changes things when the business requirements REALLY change?</h3>
+<p><strong>A human, in two specific places:</strong></p>
+<ul>
+<li>New rule for the product (e.g., Maya starts charging for rush jobs) → <strong>add new exam cases</strong> with the new answer, and update the requirement/plan doc for real tasks.</li>
+<li>New project convention (e.g., &quot;we moved from REST to GraphQL&quot;) → update <code>CLAUDE.md</code> / rules, and add exam cases that check it.</li>
+</ul>
+<p>The loop never invents requirements. It only learns to meet the ones humans wrote down.</p>
+<hr>
+<h2 id="5-one-page-summary">5. One-page summary</h2>
+<table>
+<thead>
+<tr>
+<th>Question</th>
+<th>Reviewer (grader)</th>
+<th>Advisor</th>
+<th>Manager</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Looks at</td>
+<td>One case&#39;s output + its answer key</td>
+<td>Scorecard + failure reasons + transcripts</td>
+<td>Old vs new score, regressions, hold-out, cost</td>
+</tr>
+<tr>
+<td>Checks / fixes against</td>
+<td>The case&#39;s locked answer key (written by a human)</td>
+<td>Patterns repeated across many cases</td>
+<td>The acceptance rule (score up, nothing worse)</td>
+</tr>
+<tr>
+<td>Affected by changing requirements?</td>
+<td>No: each case carries its own frozen requirement</td>
+<td>No: it fixes habits, not features; hold-out catches overfitting</td>
+<td>No: it only compares numbers</td>
+</tr>
+<tr>
+<td>Knows existing code?</td>
+<td>No, doesn&#39;t need to</td>
+<td>Only where the Developer failed (read-only peek at the snapshot)</td>
+<td>No</td>
+</tr>
+<tr>
+<td>Who knows existing code?</td>
+<td><strong>The Developer</strong>, by reading the repo + <code>CLAUDE.md</code> live on every task</td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td>Can change</td>
+<td>Nothing (read-only)</td>
+<td>A <strong>copy</strong> of SKILL.md only</td>
+<td>Approve → copy becomes live; reject → logged in <code>rejected.md</code></td>
+</tr>
+<tr>
+<td>Who creates the &quot;truth&quot;?</td>
+<td><strong>A human</strong>: writes the exam cases and answer keys, and adds new ones when real misses or real requirement changes happen</td>
+<td></td>
+<td></td>
+</tr>
+</tbody></table>
+<h2 id="6-what-the-pdf-leaves-out">6. What the PDF leaves out</h2>
+<p>The PDF skips these details because Maya&#39;s case is simple: her business rules are fixed, and each question is a self-contained input with one correct reply. In software the same structure holds, but each exam case must carry its own <strong>requirement + repo snapshot + hidden tests + rubric</strong>. Building those cases from your git history is the main work of the system.</p>
+
+<script type="module">import m from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";m.initialize({startOnLoad:true,theme:"neutral"});</script>
+</body></html>

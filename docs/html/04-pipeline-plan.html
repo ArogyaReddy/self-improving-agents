@@ -1,0 +1,452 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Plan: Self-Improving Agent Pipeline</title><style>body{font:15px/1.6 -apple-system,Segoe UI,Roboto,sans-serif;max-width:980px;margin:2rem auto;padding:0 1.2rem;color:#1f2328}
+h1,h2,h3{line-height:1.25}h1{border-bottom:2px solid #d0d7de;padding-bottom:.3em}h2{border-bottom:1px solid #d0d7de;padding-bottom:.25em;margin-top:2em}
+table{border-collapse:collapse;width:100%;margin:1em 0;font-size:14px}th,td{border:1px solid #d0d7de;padding:6px 10px;vertical-align:top}th{background:#f6f8fa;text-align:left}tr:nth-child(even) td{background:#fbfcfd}
+code{background:#eff1f3;padding:.1em .35em;border-radius:4px;font-size:90%}pre{background:#f6f8fa;padding:12px;border-radius:6px;overflow:auto}pre code{background:none;padding:0}
+blockquote{margin:1em 0;padding:.4em 1em;border-left:4px solid #d0d7de;color:#57606a}
+.alert{color:#1f2328;border-radius:4px}.note{border-color:#0969da;background:#ddf4ff}.tip{border-color:#1a7f37;background:#dafbe1}.important{border-color:#8250df;background:#fbefff}.warning{border-color:#9a6700;background:#fff8c5}.caution{border-color:#cf222e;background:#ffebe9}
+img{max-width:100%;border-radius:6px}pre.mermaid{background:none;text-align:center}
+nav.toc{background:#f6f8fa;border:1px solid #d0d7de;border-radius:6px;padding:.6em 1.2em;font-size:14px}nav.toc a{text-decoration:none}
+@media print{nav.toc{display:none}body{max-width:none}}</style></head><body><h1>Plan: Self-Improving Agent Pipeline</h1><nav class="toc"><b>Contents</b><ol><li><a href="#1-goal">1. Goal</a></li><li><a href="#2-roles">2. Roles</a></li><li><a href="#3-flow">3. Flow</a></li><li><a href="#4-pipeline">4. Pipeline</a></li><li><a href="#5-build-order">5. Build order</a></li><li><a href="#6-cost-control">6. Cost control</a></li><li><a href="#7-limits">7. Limits</a></li><li><a href="#8-your-steps-your-project-rules-block-these-for-the-agent">8. Your steps (your project rules block these for the agent)</a></li><li><a href="#9-decisions-resolved-before-m0">9. Decisions (resolved before M0)</a></li></ol></nav>
+<p><strong>Status:</strong> APPROVED (GO — M0 in progress). Reviewed through round 7 (see <code>04-review-log.md</code>). <strong>Replaces:</strong> doc 03.</p>
+<h2 id="1-goal">1. Goal</h2>
+<p>Agents that do software work (feature, fix, enhancement, automation, idea), checked by others, whose instructions get measurably better over time. The model never changes.</p>
+<p><strong>Scope of what is measured:</strong> Python tasks in one synthetic app (Mini-ROLL). A better score there does not prove better work everywhere.</p>
+<h2 id="2-roles">2. Roles</h2>
+<table>
+<thead>
+<tr>
+<th>Role</th>
+<th>Does</th>
+<th>When</th>
+<th>Session</th>
+<th>Changes</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Planner</td>
+<td>Writes the plan and acceptance criteria. Drafts past tasks</td>
+<td>Every task unless <code>--quick</code>, and past tasks</td>
+<td>New, resumed once to fix blockers</td>
+<td>Nothing in the code</td>
+</tr>
+<tr>
+<td>Analyzer</td>
+<td>Finds blockers in the plan</td>
+<td>Every task unless <code>--quick</code></td>
+<td>New, resumed once to re-check its blockers</td>
+<td>Nothing</td>
+</tr>
+<tr>
+<td>Developer</td>
+<td>Does the work, fixes reported issues</td>
+<td>Every task</td>
+<td>One per task, resumed for fixes</td>
+<td>Code</td>
+</tr>
+<tr>
+<td>Reviewer</td>
+<td>Reviews the change against the criteria. In replay it grades blind: it is not told old or new</td>
+<td>Every task</td>
+<td>New every time</td>
+<td>Nothing</td>
+</tr>
+<tr>
+<td>Tester</td>
+<td>Uses the running app as a real user would</td>
+<td>Every task</td>
+<td>New every time</td>
+<td>Nothing</td>
+</tr>
+<tr>
+<td>Advisor</td>
+<td>Proposes one change to the Developer&#39;s instructions</td>
+<td>After repeated issues</td>
+<td>New</td>
+<td>A copy of <code>SKILL.md</code></td>
+</tr>
+<tr>
+<td>Manager (you)</td>
+<td>Write or approve the criteria, merge the result, yes or no on a change</td>
+<td>-</td>
+<td>-</td>
+<td>Approval</td>
+</tr>
+</tbody></table>
+<p><strong>Names, agents and skills:</strong> the roles are Planner, Analyzer, Developer, Reviewer, Tester, Advisor and Manager. The Analyzer was called &quot;Plan Reviewer&quot;, and the Tester was called &quot;QA&quot;. Every agent role uses the <code>axon-</code> prefix so personal agents (such as <code>~/.copilot/agents/reviewer.agent.md</code>) never override the kit:</p>
+<table>
+<thead>
+<tr>
+<th>Role / Entry</th>
+<th>Agent file (<code>kit/agents/</code>)</th>
+<th>Skill (<code>kit/skills/</code>)</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Planner</td>
+<td><code>axon-planner.md</code></td>
+<td>none yet</td>
+<td>Could get its own playbook later</td>
+</tr>
+<tr>
+<td>Analyzer</td>
+<td><code>axon-analyzer.md</code></td>
+<td>none</td>
+<td>Checks the plan for blockers</td>
+</tr>
+<tr>
+<td>Developer</td>
+<td><code>axon-developer.md</code></td>
+<td><code>developer-playbook/SKILL.md</code></td>
+<td>The playbook skill being improved</td>
+</tr>
+<tr>
+<td>Reviewer</td>
+<td><code>axon-reviewer.md</code></td>
+<td>none</td>
+<td>Locked: no agent may edit it</td>
+</tr>
+<tr>
+<td>Tester</td>
+<td><code>axon-tester.md</code></td>
+<td>none</td>
+<td>Drives the browser with Playwright CLI</td>
+</tr>
+<tr>
+<td>Advisor</td>
+<td><code>axon-advisor.md</code></td>
+<td>none</td>
+<td>Edits a copy of <code>developer-playbook/SKILL.md</code></td>
+</tr>
+<tr>
+<td>Manager</td>
+<td>none</td>
+<td>none</td>
+<td><strong>You</strong>: pauses in <code>tools/pipeline.py</code> and <code>git merge</code></td>
+</tr>
+<tr>
+<td><code>/pipeline</code></td>
+<td>none</td>
+<td><code>pipeline/SKILL.md</code></td>
+<td>Start button skill that runs <code>tools/pipeline.py</code></td>
+</tr>
+</tbody></table>
+<h2 id="3-flow">3. Flow</h2>
+<p>You start one command, <code>/pipeline</code>. It is the start button, not an agent. Every task is planned and the plan reviewed first. <code>--quick</code> skips that for small fixes. The improvement step starts by itself, only when the same kind of issue has appeared in 3 tasks (a setting).</p>
+<pre class="mermaid">flowchart TB
+  C[&quot;You: /pipeline&quot;] --&gt; B{&quot;--quick? You choose&quot;}
+  B --&gt;|yes: small fix| T[&quot;You: task file with criteria&quot;]
+  B --&gt;|no: default| P[&quot;Planner: plan and criteria&quot;]
+  P --&gt; PR{Analyzer: blockers?}
+  PR --&gt;|yes| PF[&quot;Planner fixes, blockers re-checked once&quot;]
+  PF --&gt; G
+  PR --&gt;|no| G{You: GO?}
+  T --&gt; D
+  G --&gt;|yes, frozen| D[Developer]
+  G --&gt;|no| Z[&quot;Stopped: comes to you&quot;]
+  D --&gt; S{Tests, lint, scope pass?}
+  S --&gt;|no| F
+  S --&gt;|yes| R{&quot;Reviewer, on a copy: issues?&quot;}
+  R --&gt;|yes| F[&quot;Same Developer session fixes (max 3)&quot;]
+  R --&gt;|no| Q{&quot;Tester, on a copy: issues?&quot;}
+  Q --&gt;|yes| F
+  F --&gt; S
+  F --&gt;|3 tries used| Z
+  Q --&gt;|no| OK[&quot;Done: branch and diff for you to merge&quot;]
+  OK --&gt; N{Same kind of issue in 3 tasks?}
+  Z --&gt; N
+  N --&gt;|no| E[Save findings, end]
+  N --&gt;|yes| L[&quot;Planner drafts past tasks, you check and lock&quot;]
+  L --&gt; A[Advisor: one change to a copy]
+  A --&gt; RP[Replay past tasks: old vs new, no fixing]
+  RP --&gt; AR{Passes the acceptance rule?}
+  AR --&gt;|no| X[Log in rejected/]
+  AR --&gt;|yes| M{You: yes or no}
+  M --&gt;|yes| V[Script commits the new version]
+  M --&gt;|no| X
+</pre>
+<h3>3.1 Task rules</h3>
+<ul>
+<li><strong>Command:</strong> <code>/pipeline</code> plans first. <code>/pipeline --quick</code> is for a small fix. You choose, so no session is spent deciding. <code>--runtime claude|copilot</code> picks who runs the agent sessions (section 4.1). Until M1a proves the command works, run <code>python3 tools/pipeline.py</code> in your terminal.</li>
+<li><strong>Pauses:</strong> where the flow needs you (GO, locking tasks, yes or no), the script saves its state to <code>results/developer/&lt;run-id&gt;/</code>, prints what to inspect, and exits. <code>/pipeline --continue &lt;run-id&gt; --yes|--no</code> (or <code>python3 tools/pipeline.py --continue &lt;run-id&gt; --yes|--no</code>) carries on.</li>
+<li><strong>Task file:</strong> what you want, how to check it, which paths may change, and which existing tests are expected to change (each with a reason). The Planner writes it and you approve it. For a quick task you write it from a template. The same file goes to Developer, Reviewer and Tester.</li>
+<li><strong>Start:</strong> the script records the base commit. It refuses to start if <code>practice-repo/</code> has uncommitted changes.</li>
+<li><strong>Delivery:</strong> agents work in a separate temporary git repo holding only <code>practice-repo/</code>. The diff is taken when the Developer exits, and only that diff is delivered. Reviewer and Tester get a throwaway copy. Done means the change is applied to a new branch here (<code>git apply --directory=practice-repo</code>, because the temporary repo has no <code>practice-repo/</code> prefix), and you merge it.</li>
+<li><strong>Stopped, never Done:</strong> budget hit, timeout, crash, unreadable findings, or an app that will not start all end as &quot;Stopped&quot; with the reason.</li>
+<li><strong>Checks:</strong> the tests from the base commit must also pass, so weakening a test does not help. The only exceptions are the tests the task file lists as expected to change, which you approved at GO (or wrote, for a quick task). Any other base test that fails goes back to the Developer. The scope check allows only the paths in the task file. A change to an existing test is shown to you.</li>
+<li><strong>Findings format:</strong> Analyzer, Reviewer and Tester answer in a fixed JSON shape (<code>--json-schema</code>).</li>
+</ul>
+<h3>3.2 Plan review rules</h3>
+<ul>
+<li><strong>Only blockers send a plan back.</strong> A blocker is: a criterion that cannot be checked, a step that cannot work, a contradiction, a missing step, a risk of data loss or exposure, or an assumption the design depends on with no test step. Everything else is listed for you and does not loop.</li>
+<li><strong>One fix round.</strong> The Planner fixes, and the Analyzer re-checks only those blockers. Anything still open comes to you.</li>
+<li><strong>Assumptions are labelled</strong> by the Planner as &quot;checked&quot; (with how) or &quot;untested&quot; (with the step that tests it).</li>
+<li><strong>A clean review is not proof.</strong> It lowers the risk. Tests and the M1a proofs settle what reading cannot.</li>
+</ul>
+<h3>3.3 Improvement rules</h3>
+<ul>
+<li><strong>Kinds of issue:</strong> <code>missed-requirement</code>, <code>broke-existing</code>, <code>stale-state</code>, <code>wrong-action</code>, <code>missing-confirmation</code>, <code>made-up-answer</code>, <code>test-gap</code>, <code>ui-defect</code>, <code>script-failure</code>, <code>other</code>. <code>other</code> never triggers. Scripts label their own failures: a failing new or hidden test is <code>missed-requirement</code>, a failing base test not listed as expected to change is <code>broke-existing</code>, and lint, scope, timeout and crash are <code>script-failure</code>. Reviewer and Tester label the rest.</li>
+<li><strong>Trigger:</strong> 3 tasks of one kind since the last Advisor round, on the current playbook version.</li>
+<li><strong>Past tasks:</strong> base commit, task file (and plan, if any), hidden tests and a reference solution. A script collects the first two, the Planner writes the tests into <code>drafts/past-tasks/</code>, you check them, move them into <code>exams/developer/cases/</code> and lock them. The Advisor waits until then. A task is valid only if its tests fail on the base commit and pass on the reference solution. Triggering tasks go to the train set, never the hold-out.</li>
+<li><strong>Reference solution:</strong> for a task that ended Done, the diff you merged. For a task that ended Stopped, a solution you write or approve, made outside the measured flow. If there is none, the task is dropped, and the script says so. If that leaves the triggering kind with no past task, the Advisor does not run.</li>
+<li><strong>Replay</strong> starts each task from its saved, approved task file and plan. It does not run the Planner again. The Reviewer gets the task file, plan and diff, not the hidden tests, so its judgment stays separate from the test result.</li>
+<li><strong>Pass:</strong> hidden tests, lint, scope check and a calibrated Reviewer all pass. Tasks with a UI check also need a calibrated Tester. Each task runs 3 times, old and new, and counts only if all 3 pass.</li>
+<li><strong>Acceptance rule:</strong> score up, no regression, unseen (hold-out) score not lower, cost rise at most 20%. A gain of one task is re-run once. Your yes is still required. M3 has no hold-out tasks yet, so that part is skipped there; M3 keeps nothing.</li>
+<li><strong>Regression:</strong> a task that passed 3 of 3 on the old version and passes at most 1 of 3 on the new one. A task at 2 of 3 on the new version is run 3 more times, and is a regression if any of those fail. This stops one unlucky run from blocking every change. M2 measures how often the same version flips on the same task, and the rule is revisited with that number.</li>
+<li><strong>Later:</strong> the Advisor improves only the Developer. The Planner can be improved the same way once that works.</li>
+<li><strong>Versions:</strong> after your yes, the script copies the candidate <code>SKILL.md</code> into <code>kit/</code> and commits it with both scores. It never pushes. Undo with <code>git revert</code>, then <code>sync_runtimes.py</code>.</li>
+<li><strong>Level:</strong> Level 2 (the Advisor suggests, you approve). Full auto is out of scope.</li>
+<li><strong>Outside the command:</strong> a normal chat, or calling an agent directly, does not go through this flow.</li>
+</ul>
+<h2 id="4-pipeline">4. Pipeline</h2>
+<p>Plain Python scripts control the order, retries and records. They use no tokens. Each agent is a CLI session of the chosen runtime (section 4.1): new with <code>claude -p</code> or <code>copilot -p</code>, fixes by resuming that session.</p>
+<table>
+<thead>
+<tr>
+<th>Part</th>
+<th>Does</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>/pipeline</code> (skill)</td>
+<td>What you type. Starts <code>pipeline.py</code></td>
+</tr>
+<tr>
+<td><code>tools/pipeline.py</code></td>
+<td>Runs the whole flow for one task, and starts the improvement step when due</td>
+</tr>
+<tr>
+<td><code>tools/replay.py</code></td>
+<td>Checks the past tasks are unchanged, runs old and new, prints both scores</td>
+</tr>
+</tbody></table>
+<p><strong>Isolated run profile</strong> (the same for every agent session):</p>
+<ul>
+<li>Each agent session gets its own new, empty Claude config folder (<code>CLAUDE_CONFIG_DIR</code>, a resumed session keeps its own) and <code>CLAUDE_CODE_DISABLE_AUTO_MEMORY=1</code>. So your global setup, memory and earlier transcripts are not there. <code>--setting-sources</code>, <code>--settings</code>, <code>--agents</code> and <code>--strict-mcp-config</code> set the rest. {NOT SURE: login with a new config folder is not tried. M1a tries two ways: a long-lived token from <code>claude setup-token</code> passed as <code>CLAUDE_CODE_OAUTH_TOKEN</code>, or <code>--bare</code> with an API key. <code>--bare</code> also skips hooks, CLAUDE.md, auto memory and the keychain}</li>
+<li>The model is pinned with <code>--model</code> and a full ID. A new model means a new baseline.</li>
+<li>Both CLIs update themselves by default, which could change a score with no change to the playbook. Updates are switched off for pipeline runs (<code>DISABLE_AUTOUPDATER=1</code> for Claude, <code>COPILOT_AUTO_UPDATE=false</code> for Copilot). The CLI version is saved with each result, and a new version means a new baseline.</li>
+<li>The script reads the playbook and agent files from the paths it is given and passes them in as text (<code>--append-system-prompt</code>, <code>--agents</code>), because the session cannot read the project folder. The playbook hash is saved with each result.</li>
+<li>The <strong>whole <code>claude</code> process</strong> runs inside <code>sandbox-exec</code>, not only its Bash commands. The built-in sandbox covers Bash only, so Read and Grep would still open the answers. The profile denies this project folder, <code>~/.claude</code>, <code>~/.copilot</code>, <code>~/.agents</code> and other runs&#39; folders. It allows outbound network only to the model provider and to localhost (for the Tester). Permission deny rules on Read and Edit are the second layer. Apple marks <code>sandbox-exec</code> as deprecated. It still works on this Mac, and is a risk to watch. {NOT SURE: not tried}</li>
+<li>Hidden tests are copied in only after the Developer has exited.</li>
+<li>The Advisor gets the same profile. The script copies in <code>SKILL.md</code>, the train findings and <code>rejected/</code>, and copies out only <code>SKILL.md</code>. It never gets hold-out results.</li>
+<li>Python 3.12, pytest, ruff and Playwright are installed in an environment outside this project folder, made with <code>uv</code> from the pinned versions, so the sandbox does not block them. The system Python here is 3.9.6 and is not used.</li>
+<li>Claude&#39;s own Bash sandbox and the browser&#39;s sandbox are switched off inside <code>sandbox-exec</code>, because sandboxes cannot be nested. The outer profile is the boundary. {NOT SURE: a browser inside <code>sandbox-exec</code> is not tried}</li>
+<li><code>pipeline.py</code> and <code>replay.py</code> run from your own terminal. <code>sandbox-exec</code> cannot start inside Claude Code&#39;s sandbox (tried: &quot;Operation not permitted&quot;).</li>
+</ul>
+<p>Each run saves its task file, plan, <strong>base commit, diff</strong>, findings, tries, result, <strong>runtime, CLI version</strong>, model, playbook hash and token use under <code>results/developer/</code>.</p>
+<h3>4.1 Runtimes: Claude Code and Copilot</h3>
+<p>The plan covers both runtimes, in VS Code and VS Code Insiders. Two different things happen in a runtime:</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Claude Code</th>
+<th>GitHub Copilot</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>Where you type</strong> (chat, <code>/pipeline</code>, using an agent by hand)</td>
+<td>Terminal, and the Claude Code extension in VS Code and VS Code Insiders</td>
+<td>Copilot Chat in VS Code and VS Code Insiders</td>
+</tr>
+<tr>
+<td><strong>Where pipeline agents run</strong> (started by the script, no window)</td>
+<td><code>claude -p</code></td>
+<td>Copilot CLI, <code>copilot -p</code></td>
+</tr>
+<tr>
+<td><strong>Files it reads</strong> (written from <code>kit/</code> by <code>sync_runtimes.py</code>)</td>
+<td><code>.claude/agents/</code>, <code>.claude/skills/</code>, <code>CLAUDE.md</code></td>
+<td><code>.github/agents/*.agent.md</code>, <code>.github/skills/</code>, <code>.github/copilot-instructions.md</code></td>
+</tr>
+</tbody></table>
+<ul>
+<li><strong>One source:</strong> <code>kit/</code> stays the only place agents and skills are edited. <code>sync_runtimes.py</code> writes each runtime&#39;s own format, because tool names and read-only settings differ (F23). The Reviewer must be read-only in both, and this is tested.</li>
+<li><strong>VS Code and Insiders:</strong> the same for this plan. Both run the same extensions and read the same project files. Each is still checked once in M1a.</li>
+<li><strong><code>/pipeline</code>:</strong> a skill in both runtimes that starts the same <code>pipeline.py</code>. <code>--runtime</code> defaults to the runtime you typed it in.</li>
+<li><strong>Adapter:</strong> the script talks to each runtime through a small adapter: start, resume, pin the model, pass the prompt, read the findings, cap the cost. The flow, checks, records and replay are shared.</li>
+<li><strong>Copilot adapter</strong> (options checked in Copilot CLI 1.0.129 help, and the login check was run):<ul>
+<li>New config folder per session with <code>COPILOT_HOME</code>. A new folder has no login (tried), so the script passes a token in <code>COPILOT_GITHUB_TOKEN</code>.</li>
+<li>Copilot has no <code>--agents</code> or <code>--append-system-prompt</code>. The script writes the agent file into that session&#39;s <code>COPILOT_HOME/agents/</code> and starts it with <code>--agent</code>. The playbook goes in the same way, so nothing extra lands in the diff.</li>
+<li><code>--model</code> pins the model, <code>--session-id</code> sets the session ID, and <code>--resume &lt;id&gt;</code> resumes it.</li>
+<li>No <code>--json-schema</code>. The script asks for JSON, reads <code>--output-format json</code>, and checks the findings itself. A bad answer ends as Stopped.</li>
+<li><code>--max-ai-credits</code> caps each session (soft cap, at least 30 credits). <code>--usage-output-file</code> records credits, premium requests and tokens.</li>
+<li>In <code>-p</code> mode, a tool with no allow rule is denied, so the script passes <code>--allow-tool</code> and <code>--deny-tool</code> rules for each role. The Reviewer and Tester get no write tools (<code>--available-tools</code>).</li>
+<li><code>--no-custom-instructions</code>, <code>--disable-builtin-mcps</code>, and memory left off (it is off by default in <code>-p</code>). Copilot memory belongs to your GitHub account, not the config folder, so <code>--excluded-tools=store_memory,vote_memory</code> is also passed.</li>
+<li>Copilot&#39;s own command sandbox (<code>--sandbox</code>) stays off inside <code>sandbox-exec</code>, like Claude&#39;s.</li>
+<li>{NOT SURE: no model call tried yet, because the Copilot CLI is not logged in}</li>
+</ul>
+</li>
+<li><strong>Agent discovery and name clashes:</strong> Copilot (CLI and VS Code) also reads <code>.claude/agents/</code>, <code>.claude/skills/</code> and <code>.claude/commands/</code>. For two files with the same name, <code>.github/</code> wins inside the project, so both copies keep the same names. All kit agents use the <code>axon-</code> prefix (<code>axon-planner</code>, <code>axon-analyzer</code>, <code>axon-developer</code>, <code>axon-reviewer</code>, <code>axon-tester</code>, <code>axon-advisor</code>) so personal agents such as <code>~/.copilot/agents/reviewer.agent.md</code> never override the kit&#39;s Reviewer when you use Copilot by hand. Pipeline runs also use a fresh <code>COPILOT_HOME</code>.</li>
+<li><strong>Scores are per runtime and model.</strong> A Developer playbook change is kept only if it passes the acceptance rule on every runtime in use. This doubles replay cost (section 6).</li>
+<li><strong>Copilot Chat versus Copilot CLI:</strong> pipeline runs use the Copilot CLI, because a script cannot drive the chat window. They share agent files and models, so a CLI score is a close stand-in for Copilot Chat, not proof.</li>
+<li><strong>Outside the command:</strong> using an agent by hand in either chat is not measured (3.3).</li>
+</ul>
+<h2 id="5-build-order">5. Build order</h2>
+<table>
+<thead>
+<tr>
+<th>Milestone</th>
+<th>Build</th>
+<th>Done when</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>M0 Foundation</strong></td>
+<td>First git commit (<code>.gitignore</code> adds <code>.claude/settings.local.json</code>, <code>.claude/.cc-writes/</code> and <code>drafts/</code>), folder rename, lock names, roles in <code>CLAUDE.md</code> and the Copilot instructions (add Planner and Analyzer, rename QA to Tester), Python 3.12 environment outside the project (<code>uv</code>), <code>pyproject.toml</code>, pinned Playwright CLI (<code>package.json</code>), <code>tests/</code> for the two existing scripts, sync fixes, <code>README.md</code>, mark doc 03 superseded, mark unbuilt agents as planned</td>
+<td>Tests pass, checksum verify passes, the Reviewer file is protected</td>
+</tr>
+<tr>
+<td><strong>M1a Proofs</strong></td>
+<td>From your terminal, for <code>claude</code> and for <code>copilot</code>: login with a new config folder, the CLI inside <code>sandbox-exec</code>, your global setup absent, neither Read nor Bash opens a denied file, network limited to the provider and localhost, the Tester starts a browser and reaches a page. Whether <code>/pipeline</code> can start the script from: the terminal, the Claude Code extension and Copilot Chat, each in VS Code and in VS Code Insiders</td>
+<td>Each one passes, or the design is changed before M1b</td>
+</tr>
+<tr>
+<td><strong>M1b One task, end to end (Claude Code)</strong></td>
+<td>Tiny Mini-ROLL (one conversation, one event, one action, one chat page), Developer, Reviewer and Tester agents, <code>/pipeline</code>, <code>pipeline.py</code> with the Claude Code adapter, failure handling. Then Planner and Analyzer</td>
+<td>One planned and one quick task each reach a merged branch, one with a fix round</td>
+</tr>
+<tr>
+<td><strong>M1c Copilot</strong></td>
+<td>Copilot adapter, per-runtime agent files from <code>sync_runtimes.py</code>, read-only Reviewer test in both</td>
+<td>The M1b tasks pass the same way with <code>--runtime copilot</code>, and <code>/pipeline</code> works from Copilot Chat</td>
+</tr>
+<tr>
+<td><strong>M2 Measure</strong></td>
+<td>5 past tasks with hidden tests and reference solutions, <code>replay.py</code>, pinned model, Reviewer and Tester calibration (10 hand-labelled examples, 9 must agree), noise check (same version, same task, how often it flips)</td>
+<td>A baseline score per runtime, and a test showing the Developer cannot read the answers in either</td>
+</tr>
+<tr>
+<td><strong>M3 Improve</strong></td>
+<td>Advisor, issue counting, acceptance rule, approval, rejected log</td>
+<td>One change proposed, replayed and decided. M3 is a rehearsal: a kept change is reverted</td>
+</tr>
+<tr>
+<td><strong>M4 Grow</strong></td>
+<td>20 tasks (14 to learn from, 6 unseen)</td>
+<td>The first change kept on a score worth trusting</td>
+</tr>
+<tr>
+<td><strong>Later</strong></td>
+<td>Computer-use</td>
+<td>After the first trusted score</td>
+</tr>
+</tbody></table>
+<p>Every script gets a failing test first.</p>
+<h2 id="6-cost-control">6. Cost control</h2>
+<p>A <strong>session</strong> is a new agent with a fresh memory. A <strong>call</strong> is each time an agent runs, including when an existing session is resumed. Both cost tokens. Sessions also show how many separate agents read the work.</p>
+<table>
+<thead>
+<tr>
+<th>Step</th>
+<th>New sessions</th>
+<th>Calls</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Default, task passes first time: Planner, Analyzer, Developer, Reviewer, Tester</td>
+<td>5</td>
+<td>5</td>
+</tr>
+<tr>
+<td>Plan fix round: Planner and Analyzer resumed</td>
+<td>0</td>
+<td>2</td>
+</tr>
+<tr>
+<td>Each fix try: Developer resumed, new Reviewer, new Tester</td>
+<td>2</td>
+<td>3</td>
+</tr>
+<tr>
+<td><strong>Default worst case:</strong> 5 + plan fix + 3 fix tries</td>
+<td>5 + 0 + 6 = <strong>11</strong></td>
+<td>5 + 2 + 9 = <strong>16</strong></td>
+</tr>
+<tr>
+<td><code>--quick</code>, passes first time: Developer, Reviewer, Tester</td>
+<td>3</td>
+<td>3</td>
+</tr>
+<tr>
+<td><strong>Quick worst case:</strong> 3 + 3 fix tries</td>
+<td>3 + 6 = <strong>9</strong></td>
+<td>3 + 9 = <strong>12</strong></td>
+</tr>
+</tbody></table>
+<ul>
+<li>A fix try that stops at the Reviewer skips the Tester, so it costs less.</li>
+<li>Script checks run first. The Reviewer runs only when they pass, the Tester only when the Reviewer passes.</li>
+<li>Each session has a spending cap (<code>--max-budget-usd</code> for Claude, <code>--max-ai-credits</code> for Copilot), and each task and each replay has a total cap.</li>
+<li>A replay runs each task once as a check, then 3 times only to compare a change. Each run is Developer, Reviewer and Tester, with no fixing.</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>Comparing a change</th>
+<th>Tasks</th>
+<th>× versions</th>
+<th>× runs</th>
+<th>× sessions</th>
+<th>Total</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>M3, one runtime</td>
+<td>5</td>
+<td>2 (old, new)</td>
+<td>3</td>
+<td>3</td>
+<td><strong>90</strong></td>
+</tr>
+<tr>
+<td>M4, one runtime</td>
+<td>20</td>
+<td>2</td>
+<td>3</td>
+<td>3</td>
+<td><strong>360</strong></td>
+</tr>
+<tr>
+<td>M4, Claude Code and Copilot</td>
+<td>20</td>
+<td>2</td>
+<td>3</td>
+<td>3</td>
+<td><strong>720</strong> (360 each)</td>
+</tr>
+</tbody></table>
+<ul>
+<li>These are upper limits. The Tester runs only on tasks with a UI check, and re-runs for a one-task gain or a 2-of-3 task add a little. M4 needs a real cost figure from M2 before it starts.</li>
+<li>Real token use is recorded in M1b before any larger run.</li>
+</ul>
+<h2 id="7-limits">7. Limits</h2>
+<ul>
+<li>5 past tasks show the machinery works. They are too few to prove a change is better.</li>
+<li>Mini-ROLL uses a scripted stand-in for the LLM, so it does not show real LLM randomness.</li>
+<li>Not yet tried: the run profile in section 4, starting it from <code>/pipeline</code>, and a model call in Copilot. Copilot CLI 1.0.129 is installed and its options are checked, but it is not logged in.</li>
+<li>Pipeline scores on Copilot come from the Copilot CLI, not Copilot Chat (4.1).</li>
+<li>Only synthetic data.</li>
+</ul>
+<h2 id="8-your-steps-your-project-rules-block-these-for-the-agent">8. Your steps (your project rules block these for the agent)</h2>
+<ol>
+<li>Rename the exam folder: <code>mv exams/qa-engineer exams/developer</code></li>
+<li>In <code>.claude/settings.json</code> and <code>.claude/hooks/guard-exams.sh</code>, protect the <code>axon-reviewer</code> agent files (<code>kit/agents/axon-reviewer.md</code>, <code>.claude/agents/axon-reviewer.md</code>, <code>.github/agents/axon-reviewer.agent.md</code>) in place of <code>evaluator</code>. In <code>settings.json</code> also add <code>sandbox.filesystem.denyWrite</code> for <code>exams/</code>, the locked tools and the <code>axon-reviewer</code> files, so your normal chat cannot change them through Bash.</li>
+<li>In M1b, read the drafted Reviewer agent in <code>drafts/</code> (<code>axon-reviewer.md</code>, it does not exist yet) and move it into <code>kit/agents/</code>.</li>
+<li>From M2, check each drafted past task, move it from <code>drafts/past-tasks/</code> into <code>exams/developer/cases/</code> (hold-out into <code>holdout/</code>), and lock it (<code>tools/checksum.py --write exams/developer</code>).</li>
+<li>Commit <code>CHECKSUMS</code> after locking.</li>
+<li>In M0, change <code>exams/qa-engineer</code> to <code>exams/developer</code> in <code>.claude/settings.local.json</code>, and apply the narrowed guard hook (F19 in the review log).</li>
+<li>In M0 and after each approved change, run <code>sync_runtimes.py</code> from your terminal: the sandbox blocks writes to <code>.claude/skills/</code>.</li>
+<li>In M3, check the hidden tests of each triggering task before you lock it. For a triggering task that ended Stopped, write or approve its reference solution, or drop it.</li>
+<li>In M0, install <code>uv</code>. Before M1a: log in to the Copilot CLI (run <code>copilot</code>, then <code>/login</code>). Make a GitHub fine-grained token for pipeline runs, to pass as <code>COPILOT_GITHUB_TOKEN</code> {NOT SURE: the permission it needs is not checked; GitHub&#39;s docs name a &quot;Copilot Requests&quot; permission}. Run <code>claude setup-token</code>. If you want to start VS Code Insiders from a terminal, add the <code>code-insiders</code> command to PATH.</li>
+</ol>
+<h2 id="9-decisions-resolved-before-m0">9. Decisions (resolved before M0)</h2>
+<ol>
+<li><strong>Measure on both runtimes:</strong> yes — playbook changes are replayed and gated on both Claude Code and Copilot.</li>
+<li><strong>Agent file prefix:</strong> <code>axon-</code> (<code>axon-planner</code>, <code>axon-analyzer</code>, <code>axon-developer</code>, <code>axon-reviewer</code>, <code>axon-tester</code>, <code>axon-advisor</code>), avoiding any clash with <code>~/.copilot/agents/reviewer.agent.md</code>.</li>
+<li><strong>Start command name:</strong> <code>/pipeline</code> (skill <code>kit/skills/pipeline/SKILL.md</code>), driving <code>tools/pipeline.py</code>.</li>
+</ol>
+
+<script type="module">import m from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";m.initialize({startOnLoad:true,theme:"neutral"});</script>
+</body></html>
