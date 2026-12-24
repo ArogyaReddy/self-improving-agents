@@ -1,0 +1,1 @@
+{"issues":[],"passed":true,"summary":"SKILL.md frontmatter and body correctly document --target practice|repo with an accurate example matching tools/pipeline.py's actual argparse definition; only the canonical skill file and the new test were touched; the new test reads the file directly and asserts the required tokens. All acceptance criteria satisfied."}

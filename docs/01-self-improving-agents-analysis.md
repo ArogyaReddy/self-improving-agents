@@ -1,5 +1,8 @@
 # Self-Improving Agents: Analysis for Software Development
 
+> [!NOTE]
+> **Background (history).** This is the first research and analysis. It records the thinking before anything was built. Folder names and decisions here are proposals: the pilot became the **Developer** playbook (not the Reviewer), and the benchmark is synthetic. For what was built, read [04-pipeline-plan.md](04-pipeline-plan.md).
+
 **Source:** WeAreNoCode cheat sheet (PDF) plus 3 screenshots from the video
 **Your names:** Worker → **Developer** · Checker → **Reviewer** · Coach → **Advisor** · Boss → **Manager**
 

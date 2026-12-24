@@ -2,6 +2,7 @@
 
 A multi-agent software delivery and self-improvement pipeline across **Claude Code** and **GitHub Copilot** (CLI, VS Code, and VS Code Insiders), where the Developer's playbook (`SKILL.md`) improves measurably over time on fixed models using blind A/B replay.
 
+- **Start here:** [`docs/README.md`](docs/README.md), what each document is and the reading order
 - **Current Plan (Source of Truth):** [`docs/04-pipeline-plan.md`](docs/04-pipeline-plan.md) ([HTML](docs/html/04-pipeline-plan.html))
 - **Review & Execution Log:** [`docs/04-review-log.md`](docs/04-review-log.md) ([HTML](docs/html/04-review-log.html))
 - **Earlier Background & Superseded Docs:** [`01`](docs/01-self-improving-agents-analysis.md), [`02`](docs/02-how-each-role-knows-what-to-do.md), [`03 (superseded)`](docs/03-plan-self-improving-agent-kit.md)
@@ -26,7 +27,7 @@ A multi-agent software delivery and self-improvement pipeline across **Claude Co
 - `pipeline-checks/developer/` — locked 20-task benchmark (`14` train in `cases/`, `6` unseen in `holdout/`, `10` Reviewer/Tester examples in `calibration/`, `120` files locked in `CHECKSUMS`)
 - `pipeline-runs/developer/` — per-run state, diffs, findings, calibration, baseline, noise-check, and M3 rehearsal reports
 - `pipeline-rejected-changes/developer.md` — history of rejected Advisor playbook proposals
-- `tools/` — zero-token Python & Node scripts (`pipeline.py`, `replay.py`, `improve.py`, `runtimes.py`, `sandbox_profile.py`, `egress_proxy.py`, `prompts.py`, `interpreter.py`, `workspace_checks.py`, `schemas.py`, `sync_runtimes.py`, `checksum.py`, `md2html.mjs`)
+- `tools/` — zero-token Python & Node scripts (`pipeline.py`, `replay.py`, `improve.py`, `runtimes.py`, `sandbox_profile.py`, `egress_proxy.py`, `prompts.py`, `interpreter.py`, `workspace_checks.py`, `schemas.py`, `sync_runtimes.py`, `checksum.py`, `review_doc.py`, `md2html.mjs`)
 - `tests/` — unit and sandbox-integration tests for the scripts, the hook and the chat page layout
 
 ## Core Commands
@@ -35,8 +36,11 @@ A multi-agent software delivery and self-improvement pipeline across **Claude Co
 # Use the external Python 3.12 environment (installed outside the repo so sandbox-exec allows it)
 PY=~/.axon/envs/self-improving-agents/bin/python
 
-# 1. Start a planned task (pauses at WAITING_FOR_GO) and resume after reviewing plan.md
+# 1. Lite run (default, cheapest, no GO)
 $PY tools/pipeline.py --goal "Add a read-only payroll summary endpoint"
+# Change the pipeline itself instead of Mini-ROLL: add --target repo
+# Planned run: pauses at WAITING_FOR_GO, resume after reviewing plan.md
+$PY tools/pipeline.py --full --goal "Add a read-only payroll summary endpoint"
 $PY tools/pipeline.py --continue <run-id> --yes
 
 # 2. Run a --quick fix from a task JSON spec (or select --runtime copilot)

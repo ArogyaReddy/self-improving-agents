@@ -1,7 +1,7 @@
 # Plan: Self-Improving QA Agent Kit (ROLL Multi-Turn Agentic Testing)
 
 > [!WARNING]
-> **SUPERSEDED:** Do not build from this document. It has been replaced by [04-pipeline-plan.md](04-pipeline-plan.md) (and its review history in [04-review-log.md](04-review-log.md)).
+> **SUPERSEDED (history):** Do not build from this document. It proposed a QA testing agent; the built pipeline improves a Developer playbook instead. It has been replaced by [04-pipeline-plan.md](04-pipeline-plan.md) (and its review history in [04-review-log.md](04-review-log.md)).
 
 > **Status:** SUPERSEDED by `docs/04-pipeline-plan.md` · **Owner:** You (**Manager**) · **Workspace:** `/Users/arog/02-ai/self-improving-agents`
 > **Stack:** Python 3 (`pytest` + Playwright CLI) · **Runtimes:** Claude Code / Claude Code CLI + VS Code & VS Code Insiders Copilot

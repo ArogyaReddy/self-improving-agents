@@ -2,6 +2,8 @@
 
 History of the findings on the plan, `04-pipeline-plan.md`. Rows describe the plan as it was at the time. Where they differ, the plan applies. Section numbers in older rows refer to the plan.
 
+**Old names in rounds 1 to 9:** `kit/` is now `pipeline/`, `axon-*` agents are `pipeline-*`, `exams/` is `pipeline-checks/`, `rejected/` is `pipeline-rejected-changes/`, `results/` is `pipeline-runs/`, and `--validate-exams` is `--validate-checks`.
+
 ## Round 1
 
 A separate review session raised 30 findings. All are accepted. The fix differs from the suggested one in F1, F7, F12, F21 and F28.
@@ -164,3 +166,37 @@ Every M1a proof was executed on this Mac and codified in `tools/sandbox_profile.
 - **M2:** Built `tools/replay.py`, 5 past tasks, and 10 hand-labelled Reviewer/Tester calibration examples. Calibration initially hit 8/10 because `axon-reviewer` caught missing unit tests in two reference patches; adding those unit tests brought calibration to **10/10 (100% agreement)** with `axon-reviewer` untouched. Live 5-task Claude baseline scored **5/5** ($1.8735, ~$0.37/task single-shot) and the 3-run noise check scored **3/3** (0% flip rate).
 - **M3:** Built `tools/improve.py` (3-task issue trigger per playbook hash, G2 Stopped-task drop rule, isolated Advisor workspace without hold-out, acceptance/regression gate, and `rejected/developer.md` logger) and ran live rehearsal `m3-rehearsal-adfa12` (`axon-advisor` proposed a generalizable out-of-scope tool-artifact cleanup rule at $0.091; blind replay scored 5/5 -> 5/5 with 0 regressions and logged the non-gaining candidate in `rejected/developer.md`).
 - **M4:** Expanded `exams/developer/` to **20 validated synthetic tasks** (14 train in `cases/` + 6 unseen hold-out in `holdout/`, 120 files locked in `CHECKSUMS`), all passing `tools/replay.py --validate-exams` and `--prove-isolation`. Full 720-session dual-runtime keeping run awaits your `copilot /login` + `COPILOT_GITHUB_TOKEN` and approval of the ~$45/runtime 3-run M4 budget measured in M2.
+
+## Round 10: review of the implemented pipeline
+
+The finished pipeline was reviewed against the plan and run. 20 findings, all fixed with tests (commit `7470983`).
+
+| ID | Severity | Finding |
+|---|---|---|
+| ISS-0001 | high | The Developer could not edit files when `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1` was set globally |
+| ISS-0002 | high | The improvement loop was not wired: no past-task drafting, Advisor run or approval pause outside `--rehearse` |
+| ISS-0003 | critical | Developer-written code could read the locked answers, because checks ran unsandboxed |
+| ISS-0004 | critical | The agent sandbox allowed writes outside the workspace, any HTTPS host and reading private files |
+| ISS-0005 | high | The scope check missed renames, and a Developer `git commit` gave an empty diff |
+| ISS-0006 | high | `expected_test_changes` ignored full test IDs, and the name `test` disabled every base test |
+| ISS-0007 | medium | Login and infrastructure failures counted as `script-failure` |
+| ISS-0008 | medium | Hidden-test drafting failed intermittently and drafts were not validated |
+| ISS-0009 | medium | Some plan rules were not implemented (re-runs, replay cost cap, calibration before compare) |
+| ISS-0010 | medium | A sandbox exclusion pattern may have been too wide (not verified) |
+| ISS-0011 | low | The chat page scrolled sideways on a narrow screen |
+| ISS-0017 | high | `/pipeline` ran the system Python 3.9.6, which cannot run the pipeline |
+| ISS-0018 | high | `/pipeline` could only change `practice-repo/` |
+| ISS-0019 | medium | The pipeline did not keep its review doc up to date |
+| ISS-0020 | critical | Containment holes: a `.GIT` folder or swapped work folder gave host access, secrets reached checks, the check gate could be bypassed |
+
+## Round 11: names
+
+You asked for clearer names (ISS-0012 to ISS-0016). The new names are listed at the top of this log.
+
+## Round 12: the pipeline changes itself
+
+`--target repo` was added (plan 3.4). Two real runs delivered branches that you merged: `20261224-161640-18080b` (document the option) and `20261224-163400-cd32af` (local 12-hour run IDs).
+
+## Round 13: cost
+
+You asked for much lower cost and no manual steps (ISS-0021). `--goal` became a lite run (plan 3.5): no Planner or Analyzer, Haiku first, low effort, Tester only for web page changes. Measured, one run each: $1.07 to $0.10 and $2.28 to $0.19. A first attempt failed because an empty `scope_paths` was shown to Haiku, which read it as "no files allowed"; fixed. Commit `94f665a`.

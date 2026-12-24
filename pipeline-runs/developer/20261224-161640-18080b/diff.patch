@@ -1,0 +1,51 @@
+diff --git a/pipeline/skills/pipeline/SKILL.md b/pipeline/skills/pipeline/SKILL.md
+index d424bd0..f0a5f47 100644
+--- a/pipeline/skills/pipeline/SKILL.md
++++ b/pipeline/skills/pipeline/SKILL.md
+@@ -1,7 +1,7 @@
+ ---
+ name: pipeline
+ description: Start or continue the Self-Improving Agent Pipeline (`tools/pipeline.py`) for a planned task, a `--quick` fix, or a Manager `--continue` checkpoint.
+-argument-hint: "[--quick] [--runtime claude|copilot] [--task <file> | --goal \"<what to build>\"] | --continue <run-id> --yes|--no"
++argument-hint: "[--quick] [--runtime claude|copilot] [--target practice|repo] [--task <file> | --goal \"<what to build>\"] | --continue <run-id> --yes|--no"
+ ---
+ # Pipeline Start Skill (`/pipeline`)
+ 
+@@ -28,5 +28,9 @@ Run `python3 tools/pipeline.py` using Bash with the arguments the user supplied:
+   python3 tools/pipeline.py --continue <run-id> --yes
+   python3 tools/pipeline.py --continue <run-id> --no
+   ```
++- **Target the pipeline's own code (`--target repo`; default is `practice`, the Mini-ROLL app):**
++  ```bash
++  python3 tools/pipeline.py --target repo --goal "<user request>"
++  ```
+ 
+ Relay the script's summary, artifact paths under `pipeline-runs/developer/<run-id>/`, and the exact `--continue` command back to the user without waiting on interactive stdin.
+diff --git a/tests/test_pipeline_skill_docs.py b/tests/test_pipeline_skill_docs.py
+new file mode 100644
+index 0000000..860310d
+--- /dev/null
++++ b/tests/test_pipeline_skill_docs.py
+@@ -0,0 +1,22 @@
++"""Unit tests locking in the --target documentation of the /pipeline skill."""
++
++from __future__ import annotations
++
++import unittest
++from pathlib import Path
++
++ROOT = Path(__file__).resolve().parents[1]
++SKILL_MD = ROOT / "pipeline" / "skills" / "pipeline" / "SKILL.md"
++
++
++class PipelineSkillDocsTests(unittest.TestCase):
++    def test_documents_target_flag_and_example(self) -> None:
++        text = SKILL_MD.read_text(encoding="utf-8")
++        self.assertIn("--target", text)
++        self.assertIn("practice", text)
++        self.assertIn("repo", text)
++        self.assertIn("tools/pipeline.py --target repo", text)
++
++
++if __name__ == "__main__":
++    unittest.main()

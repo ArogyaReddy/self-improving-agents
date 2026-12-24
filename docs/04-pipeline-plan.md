@@ -1,6 +1,6 @@
 # Plan: Self-Improving Agent Pipeline
 
-**Status:** M0-M4 code is in place and the 2026-12-24 review findings are fixed (see section 7). Not yet done: a live Copilot run, a kept playbook change, and a calibration and replay under the tightened sandbox. **Replaces:** doc 03. Reviewed through round 9 (see `04-review-log.md`).
+**Status (2026-12-24):** M0-M5 are built, the implementation review findings are fixed, and lite runs are the default (section 3.5). Not yet done: a live Copilot run, a kept playbook change, and a calibration and replay under the tightened sandbox. **Replaces:** doc 03. History of reviews and changes: `04-review-log.md`.
 
 ## 1. Goal
 
@@ -12,11 +12,11 @@ Agents that do software work (feature, fix, enhancement, automation, idea), chec
 
 | Role | Does | When | Session | Changes |
 |---|---|---|---|---|
-| Planner | Writes the plan and acceptance criteria. Drafts past tasks | Every task unless `--quick`, and past tasks | New, resumed once to fix blockers | Nothing in the code |
-| Analyzer | Finds blockers in the plan | Every task unless `--quick` | New, resumed once to re-check its blockers | Nothing |
+| Planner | Writes the plan and acceptance criteria. Drafts past tasks | `--full` runs, and past tasks | New, resumed once to fix blockers | Nothing in the code |
+| Analyzer | Finds blockers in the plan | `--full` runs | New, resumed once to re-check its blockers | Nothing |
 | Developer | Does the work, fixes reported issues | Every task | One per task, resumed for fixes | Code |
 | Reviewer | Reviews the change against the criteria. In replay it grades blind: it is not told old or new | Every task | New every time | Nothing |
-| Tester | Uses the running app as a real user would | Every task | New every time | Nothing |
+| Tester | Uses the running app as a real user would | `--full` and `--quick` runs; lite runs only when a web page changes | New every time | Nothing |
 | Advisor | Proposes one change to the Developer's instructions | After repeated issues | New | A copy of `SKILL.md` |
 | Manager (you) | Write or approve the criteria, merge the result, yes or no on a change | - | - | Approval |
 
@@ -35,13 +35,15 @@ Agents that do software work (feature, fix, enhancement, automation, idea), chec
 
 ## 3. Flow
 
-You start one command, `/pipeline`. It is the start button, not an agent. Every task is planned and the plan reviewed first. `--quick` skips that for small fixes. The improvement step starts by itself, only when the same kind of issue has appeared in 3 tasks (a setting).
+You start one command, `/pipeline`. It is the start button, not an agent. By default it is a lite run: no plan and no GO (section 3.5). `--full` plans and reviews the plan first. `--quick` takes a task file you wrote. The improvement step starts by itself, only when the same kind of issue has appeared in 3 tasks (a setting).
 
 ```mermaid
 flowchart TB
-  C["You: /pipeline"] --> B{"--quick? You choose"}
-  B -->|yes: small fix| T["You: task file with criteria"]
-  B -->|no: default| P["Planner: plan and criteria"]
+  C["You: /pipeline"] --> B{"Which run? You choose"}
+  B -->|default: lite| LT["Script: task spec from your goal"]
+  B -->|"--quick"| T["You: task file with criteria"]
+  B -->|"--full"| P["Planner: plan and criteria"]
+  LT --> D
   P --> PR{Analyzer: blockers?}
   PR -->|yes| PF["Planner fixes, blockers re-checked once"]
   PF --> G
@@ -53,7 +55,7 @@ flowchart TB
   S -->|no| F
   S -->|yes| R{"Reviewer, on a copy: issues?"}
   R -->|yes| F["Same Developer session fixes (max 3)"]
-  R -->|no| Q{"Tester, on a copy: issues?"}
+  R -->|no| Q{"Tester, on a copy: issues? (lite: web page changes only)"}
   Q -->|yes| F
   F --> S
   F -->|3 tries used| Z
@@ -73,10 +75,10 @@ flowchart TB
 
 ### 3.1 Task rules
 
-- **Command:** `/pipeline` plans first. `/pipeline --quick` is for a small fix. You choose, so no session is spent deciding. `--runtime claude|copilot` picks who runs the agent sessions (section 4.1). You can run `/pipeline` in chat (via `sandbox.excludedCommands` in `.claude/settings.json`, proven in M1a) or run `python3 tools/pipeline.py` directly in your terminal.
+- **Command:** `/pipeline --goal` is a lite run. `--full` plans first. `--quick --task` runs a task file. You choose, so no session is spent deciding. `--runtime claude|copilot` picks who runs the agent sessions (section 4.1). You can run `/pipeline` in chat (via `sandbox.excludedCommands` in `.claude/settings.json`, proven in M1a) or run `python3 tools/pipeline.py` directly in your terminal.
 - **Pauses:** where the flow needs you (GO, locking tasks, yes or no), the script saves its state to `pipeline-runs/developer/<run-id>/`, prints what to inspect, and exits. `/pipeline --continue <run-id> --yes|--no` (or `python3 tools/pipeline.py --continue <run-id> --yes|--no`) carries on.
 - **Task file:** what you want, how to check it, which paths may change, and which existing tests are expected to change (each with a reason). The Planner writes it and you approve it. For a quick task you write it from a template. The same file goes to Developer, Reviewer and Tester.
-- **Start:** the script records the base commit. It refuses to start if `practice-repo/` has uncommitted changes.
+- **Start:** the script records the base commit. It refuses to start if `practice-repo/` has uncommitted changes. Run IDs use local 12-hour time, `YYYYMMDD-HHMMSSAM|PM-<suffix>`.
 - **Delivery:** agents work in a separate temporary git repo holding only `practice-repo/`. The diff is taken when the Developer exits, and only that diff is delivered. Reviewer and Tester get a throwaway copy. Done means the change is applied to a new branch here (`git apply --directory=practice-repo`, because the temporary repo has no `practice-repo/` prefix), and you merge it.
 - **Stopped, never Done:** budget hit, timeout, crash, unreadable findings, or an app that will not start all end as "Stopped" with the reason.
 - **Checks:** the tests from the base commit must also pass, so weakening a test does not help. The only exceptions are the tests the task file lists as expected to change, which you approved at GO (or wrote, for a quick task). Any other base test that fails goes back to the Developer. The scope check allows only the paths in the task file. A change to an existing test is shown to you.
@@ -124,7 +126,11 @@ By default agents see only `practice-repo/`. `--target repo` lets them change th
 
 ### 3.5 Cost: lite runs are the default
 
-`--goal` alone runs Developer, the free script checks and Reviewer, with no plan and no GO. The Developer starts on Haiku at low effort and moves to the default model after a failed check; the Reviewer runs at low effort unless the change is risky (pipeline core, data, more than 5 files) or a check has failed. The Tester runs only when a web page changes. `docs/` is left out of repo workspaces unless the goal names it. `--full` gives the planned flow. Lite runs do not count toward the Advisor trigger, because the playbook is measured on the default model.
+`--goal` alone runs Developer, the free script checks and Reviewer, with no plan and no GO. The Developer starts on Haiku at low effort and moves to the default model after a failed check; the Reviewer runs at low effort unless the change is risky (pipeline core, data, more than 5 files) or a check has failed. The Tester runs only when a web page changes. `docs/` is left out of repo workspaces unless the goal names it. `--full` gives the planned flow. Lite runs do not count toward the Advisor trigger, because the playbook is measured on the default model. The Haiku start applies to Claude only.
+
+Measured, one run each: a skill-documentation change went from $1.07 to $0.10, and the run-ID change from $2.28 to $0.19. Planner alone had cost $0.42, which is why it is no longer a default step.
+
+**Consequence:** the improvement loop now learns only from `--full` and `--quick` runs.
 
 ## 4. Pipeline
 
@@ -194,7 +200,8 @@ The plan covers both runtimes, in VS Code and VS Code Insiders. Two different th
 | **M2 Measure** | 5 past tasks with hidden tests and reference solutions, `tools/replay.py`, pinned `claude-sonnet-5`, 10-example Reviewer/Tester calibration, 3-run noise check, answer-isolation test | Baseline score per active runtime, >=9/10 calibration, and Developer answer-read block proven | **DONE on Claude** (10/10 calibration, 5/5 baseline, 3/3 noise check, isolation proven; Copilot baseline pending login) |
 | **M3 Improve** | `tools/improve.py` (Advisor, 3-task issue counter, G2 Stopped-task gate, acceptance rule, approval, `pipeline-rejected-changes/developer.md` log) | One change proposed, replayed and decided (rehearsal keeps nothing) | **DONE**: rehearsal `m3-rehearsal-adfa12`; the pipeline now starts the round itself, pauses for the lock and for approval (tested with a fake runtime, not yet with a live round) |
 | **M4 Grow** | 20 locked synthetic tasks (14 train in `cases/`, 6 unseen in `holdout/`, 120 files in `CHECKSUMS`) | All 20 tasks validated; first real playbook change kept across both runtimes once 3 real failures trigger Advisor | **BENCHMARK DONE (20/20 validated)**; first kept dual-runtime upgrade pending Copilot login + real task trigger |
-| **M5 Self-change** | `--target repo`, protected paths, review-doc update (section 3.4) | One change to the pipeline's own code goes from plan to a delivered branch | **DONE on a scratch copy**: run `20261224-153012-1b4e73` (skill documentation), 5 agents, 1 try, $1.34. Not yet run on the real repository, which needs the current work committed |
+| **M5 Self-change** | `--target repo`, protected paths, review-doc update (section 3.4) | One change to the pipeline's own code goes from plan to a delivered branch | **DONE**: runs `20261224-161640-18080b` (skill documentation) and `20261224-163400-cd32af` (run IDs), both merged |
+| **M6 Cost** | Lite runs, cheaper models, fewer agents (section 3.5) | The same two tasks cost less and pass the same checks | **DONE** (`94f665a`) |
 | **Later** | Computer-use, Planner playbook improvement | After the first trusted dual-runtime kept change | **LATER** (out of current scope) |
 
 Every script gets a failing test first.
@@ -210,9 +217,11 @@ A **session** is a new agent with a fresh memory. A **call** is each time an age
 | Each fix try: Developer resumed, new Reviewer, new Tester | 2 | 3 |
 | **Default worst case:** 5 + plan fix + 3 fix tries | 5 + 0 + 6 = **11** | 5 + 2 + 9 = **16** |
 | `--quick`, passes first time: Developer, Reviewer, Tester | 3 | 3 |
+| **Lite, passes first time:** Developer, Reviewer (plus Tester for a web page change) | 2 (3) | 2 (3) |
 | **Quick worst case:** 3 + 3 fix tries | 3 + 6 = **9** | 3 + 9 = **12** |
 
 - A fix try that stops at the Reviewer skips the Tester, so it costs less.
+- The default step counts above apply to `--full`. A lite run is the last row.
 - Script checks run first. The Reviewer runs only when they pass, the Tester only when the Reviewer passes.
 - Each session has a spending cap (`--max-budget-usd` for Claude, `--max-ai-credits` for Copilot), and each task and each replay has a total cap.
 - A replay runs each task once as a check, then 3 times only to compare a change. Each run is Developer, Reviewer and Tester, with no fixing.
@@ -237,6 +246,8 @@ A **session** is a new agent with a fresh memory. A **call** is each time an age
 - Not yet tried live: a model call in Copilot CLI (including whether the proxy host list is complete for it), a full improvement round, calibration and replay under the tightened sandbox, and `/pipeline` typed in the VS Code windows.
 - Replay compares only when the runtime's Reviewer and Tester calibration passed, stops at `--max-replay-usd`, re-runs a 2-of-3 task and a one-task gain, and requires every calibrated runtime to accept. Agent replies are saved in each run's `replies/` folder.
 - Pipeline scores on Copilot come from the Copilot CLI, not Copilot Chat (4.1).
+- Not re-reviewed: the last round of containment fixes.
+- Accepted: a session can reach any localhost port; a process that detaches from its session survives, still sandboxed; agents cannot use shell heredocs inside the sandbox.
 - Only synthetic data.
 
 ## 8. Setup & manual steps status

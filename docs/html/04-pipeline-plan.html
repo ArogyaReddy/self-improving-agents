@@ -8,7 +8,7 @@ blockquote{margin:1em 0;padding:.4em 1em;border-left:4px solid #d0d7de;color:#57
 img{max-width:100%;border-radius:6px}pre.mermaid{background:none;text-align:center}
 nav.toc{background:#f6f8fa;border:1px solid #d0d7de;border-radius:6px;padding:.6em 1.2em;font-size:14px}nav.toc a{text-decoration:none}
 @media print{nav.toc{display:none}body{max-width:none}}</style></head><body><h1>Plan: Self-Improving Agent Pipeline</h1><nav class="toc"><b>Contents</b><ol><li><a href="#1-goal">1. Goal</a></li><li><a href="#2-roles">2. Roles</a></li><li><a href="#3-flow">3. Flow</a></li><li><a href="#4-pipeline">4. Pipeline</a></li><li><a href="#5-build-order">5. Build order</a></li><li><a href="#6-cost-control">6. Cost control</a></li><li><a href="#7-limits">7. Limits</a></li><li><a href="#8-setup-manual-steps-status">8. Setup & manual steps status</a></li><li><a href="#9-decisions-resolved-before-m0">9. Decisions (resolved before M0)</a></li></ol></nav>
-<p><strong>Status:</strong> M0-M4 code is in place and the 2026-12-24 review findings are fixed (see section 7). Not yet done: a live Copilot run, a kept playbook change, and a calibration and replay under the tightened sandbox. <strong>Replaces:</strong> doc 03. Reviewed through round 9 (see <code>04-review-log.md</code>).</p>
+<p><strong>Status (2026-12-24):</strong> M0-M5 are built, the implementation review findings are fixed, and lite runs are the default (section 3.5). Not yet done: a live Copilot run, a kept playbook change, and a calibration and replay under the tightened sandbox. <strong>Replaces:</strong> doc 03. History of reviews and changes: <code>04-review-log.md</code>.</p>
 <h2 id="1-goal">1. Goal</h2>
 <p>Agents that do software work (feature, fix, enhancement, automation, idea), checked by others, whose instructions get measurably better over time. The model never changes.</p>
 <p><strong>Scope of what is measured:</strong> Python tasks in one synthetic app (Mini-ROLL). A better score there does not prove better work everywhere.</p>
@@ -26,14 +26,14 @@ nav.toc{background:#f6f8fa;border:1px solid #d0d7de;border-radius:6px;padding:.6
 <tbody><tr>
 <td>Planner</td>
 <td>Writes the plan and acceptance criteria. Drafts past tasks</td>
-<td>Every task unless <code>--quick</code>, and past tasks</td>
+<td><code>--full</code> runs, and past tasks</td>
 <td>New, resumed once to fix blockers</td>
 <td>Nothing in the code</td>
 </tr>
 <tr>
 <td>Analyzer</td>
 <td>Finds blockers in the plan</td>
-<td>Every task unless <code>--quick</code></td>
+<td><code>--full</code> runs</td>
 <td>New, resumed once to re-check its blockers</td>
 <td>Nothing</td>
 </tr>
@@ -54,7 +54,7 @@ nav.toc{background:#f6f8fa;border:1px solid #d0d7de;border-radius:6px;padding:.6
 <tr>
 <td>Tester</td>
 <td>Uses the running app as a real user would</td>
-<td>Every task</td>
+<td><code>--full</code> and <code>--quick</code> runs; lite runs only when a web page changes</td>
 <td>New every time</td>
 <td>Nothing</td>
 </tr>
@@ -133,11 +133,13 @@ nav.toc{background:#f6f8fa;border:1px solid #d0d7de;border-radius:6px;padding:.6
 </tr>
 </tbody></table>
 <h2 id="3-flow">3. Flow</h2>
-<p>You start one command, <code>/pipeline</code>. It is the start button, not an agent. Every task is planned and the plan reviewed first. <code>--quick</code> skips that for small fixes. The improvement step starts by itself, only when the same kind of issue has appeared in 3 tasks (a setting).</p>
+<p>You start one command, <code>/pipeline</code>. It is the start button, not an agent. By default it is a lite run: no plan and no GO (section 3.5). <code>--full</code> plans and reviews the plan first. <code>--quick</code> takes a task file you wrote. The improvement step starts by itself, only when the same kind of issue has appeared in 3 tasks (a setting).</p>
 <pre class="mermaid">flowchart TB
-  C[&quot;You: /pipeline&quot;] --&gt; B{&quot;--quick? You choose&quot;}
-  B --&gt;|yes: small fix| T[&quot;You: task file with criteria&quot;]
-  B --&gt;|no: default| P[&quot;Planner: plan and criteria&quot;]
+  C[&quot;You: /pipeline&quot;] --&gt; B{&quot;Which run? You choose&quot;}
+  B --&gt;|default: lite| LT[&quot;Script: task spec from your goal&quot;]
+  B --&gt;|&quot;--quick&quot;| T[&quot;You: task file with criteria&quot;]
+  B --&gt;|&quot;--full&quot;| P[&quot;Planner: plan and criteria&quot;]
+  LT --&gt; D
   P --&gt; PR{Analyzer: blockers?}
   PR --&gt;|yes| PF[&quot;Planner fixes, blockers re-checked once&quot;]
   PF --&gt; G
@@ -149,7 +151,7 @@ nav.toc{background:#f6f8fa;border:1px solid #d0d7de;border-radius:6px;padding:.6
   S --&gt;|no| F
   S --&gt;|yes| R{&quot;Reviewer, on a copy: issues?&quot;}
   R --&gt;|yes| F[&quot;Same Developer session fixes (max 3)&quot;]
-  R --&gt;|no| Q{&quot;Tester, on a copy: issues?&quot;}
+  R --&gt;|no| Q{&quot;Tester, on a copy: issues? (lite: web page changes only)&quot;}
   Q --&gt;|yes| F
   F --&gt; S
   F --&gt;|3 tries used| Z
@@ -168,10 +170,10 @@ nav.toc{background:#f6f8fa;border:1px solid #d0d7de;border-radius:6px;padding:.6
 </pre>
 <h3>3.1 Task rules</h3>
 <ul>
-<li><strong>Command:</strong> <code>/pipeline</code> plans first. <code>/pipeline --quick</code> is for a small fix. You choose, so no session is spent deciding. <code>--runtime claude|copilot</code> picks who runs the agent sessions (section 4.1). You can run <code>/pipeline</code> in chat (via <code>sandbox.excludedCommands</code> in <code>.claude/settings.json</code>, proven in M1a) or run <code>python3 tools/pipeline.py</code> directly in your terminal.</li>
+<li><strong>Command:</strong> <code>/pipeline --goal</code> is a lite run. <code>--full</code> plans first. <code>--quick --task</code> runs a task file. You choose, so no session is spent deciding. <code>--runtime claude|copilot</code> picks who runs the agent sessions (section 4.1). You can run <code>/pipeline</code> in chat (via <code>sandbox.excludedCommands</code> in <code>.claude/settings.json</code>, proven in M1a) or run <code>python3 tools/pipeline.py</code> directly in your terminal.</li>
 <li><strong>Pauses:</strong> where the flow needs you (GO, locking tasks, yes or no), the script saves its state to <code>pipeline-runs/developer/&lt;run-id&gt;/</code>, prints what to inspect, and exits. <code>/pipeline --continue &lt;run-id&gt; --yes|--no</code> (or <code>python3 tools/pipeline.py --continue &lt;run-id&gt; --yes|--no</code>) carries on.</li>
 <li><strong>Task file:</strong> what you want, how to check it, which paths may change, and which existing tests are expected to change (each with a reason). The Planner writes it and you approve it. For a quick task you write it from a template. The same file goes to Developer, Reviewer and Tester.</li>
-<li><strong>Start:</strong> the script records the base commit. It refuses to start if <code>practice-repo/</code> has uncommitted changes.</li>
+<li><strong>Start:</strong> the script records the base commit. It refuses to start if <code>practice-repo/</code> has uncommitted changes. Run IDs use local 12-hour time, <code>YYYYMMDD-HHMMSSAM|PM-&lt;suffix&gt;</code>.</li>
 <li><strong>Delivery:</strong> agents work in a separate temporary git repo holding only <code>practice-repo/</code>. The diff is taken when the Developer exits, and only that diff is delivered. Reviewer and Tester get a throwaway copy. Done means the change is applied to a new branch here (<code>git apply --directory=practice-repo</code>, because the temporary repo has no <code>practice-repo/</code> prefix), and you merge it.</li>
 <li><strong>Stopped, never Done:</strong> budget hit, timeout, crash, unreadable findings, or an app that will not start all end as &quot;Stopped&quot; with the reason.</li>
 <li><strong>Checks:</strong> the tests from the base commit must also pass, so weakening a test does not help. The only exceptions are the tests the task file lists as expected to change, which you approved at GO (or wrote, for a quick task). Any other base test that fails goes back to the Developer. The scope check allows only the paths in the task file. A change to an existing test is shown to you.</li>
@@ -216,6 +218,10 @@ nav.toc{background:#f6f8fa;border:1px solid #d0d7de;border-radius:6px;padding:.6
 <li><strong>Risk:</strong> agents now edit the code that runs them. Read the diff before you merge; merged code runs outside the sandbox.</li>
 <li><strong>Not tested:</strong> a Copilot repo run (the workspace also holds <code>.github/agents/</code>).</li>
 </ul>
+<h3>3.5 Cost: lite runs are the default</h3>
+<p><code>--goal</code> alone runs Developer, the free script checks and Reviewer, with no plan and no GO. The Developer starts on Haiku at low effort and moves to the default model after a failed check; the Reviewer runs at low effort unless the change is risky (pipeline core, data, more than 5 files) or a check has failed. The Tester runs only when a web page changes. <code>docs/</code> is left out of repo workspaces unless the goal names it. <code>--full</code> gives the planned flow. Lite runs do not count toward the Advisor trigger, because the playbook is measured on the default model. The Haiku start applies to Claude only.</p>
+<p>Measured, one run each: a skill-documentation change went from $1.07 to $0.10, and the run-ID change from $2.28 to $0.19. Planner alone had cost $0.42, which is why it is no longer a default step.</p>
+<p><strong>Consequence:</strong> the improvement loop now learns only from <code>--full</code> and <code>--quick</code> runs.</p>
 <h2 id="4-pipeline">4. Pipeline</h2>
 <p>Plain Python scripts control the order, retries and records. They use no tokens. Each agent is a CLI session of the chosen runtime (section 4.1): new with <code>claude -p</code> or <code>copilot -p</code>, fixes by resuming that session.</p>
 <table>
@@ -368,7 +374,13 @@ nav.toc{background:#f6f8fa;border:1px solid #d0d7de;border-radius:6px;padding:.6
 <td><strong>M5 Self-change</strong></td>
 <td><code>--target repo</code>, protected paths, review-doc update (section 3.4)</td>
 <td>One change to the pipeline&#39;s own code goes from plan to a delivered branch</td>
-<td><strong>DONE on a scratch copy</strong>: run <code>20261224-153012-1b4e73</code> (skill documentation), 5 agents, 1 try, $1.34. Not yet run on the real repository, which needs the current work committed</td>
+<td><strong>DONE</strong>: runs <code>20261224-161640-18080b</code> (skill documentation) and <code>20261224-163400-cd32af</code> (run IDs), both merged</td>
+</tr>
+<tr>
+<td><strong>M6 Cost</strong></td>
+<td>Lite runs, cheaper models, fewer agents (section 3.5)</td>
+<td>The same two tasks cost less and pass the same checks</td>
+<td><strong>DONE</strong> (<code>94f665a</code>)</td>
 </tr>
 <tr>
 <td><strong>Later</strong></td>
@@ -414,6 +426,11 @@ nav.toc{background:#f6f8fa;border:1px solid #d0d7de;border-radius:6px;padding:.6
 <td>3</td>
 </tr>
 <tr>
+<td><strong>Lite, passes first time:</strong> Developer, Reviewer (plus Tester for a web page change)</td>
+<td>2 (3)</td>
+<td>2 (3)</td>
+</tr>
+<tr>
 <td><strong>Quick worst case:</strong> 3 + 3 fix tries</td>
 <td>3 + 6 = <strong>9</strong></td>
 <td>3 + 9 = <strong>12</strong></td>
@@ -421,6 +438,7 @@ nav.toc{background:#f6f8fa;border:1px solid #d0d7de;border-radius:6px;padding:.6
 </tbody></table>
 <ul>
 <li>A fix try that stops at the Reviewer skips the Tester, so it costs less.</li>
+<li>The default step counts above apply to <code>--full</code>. A lite run is the last row.</li>
 <li>Script checks run first. The Reviewer runs only when they pass, the Tester only when the Reviewer passes.</li>
 <li>Each session has a spending cap (<code>--max-budget-usd</code> for Claude, <code>--max-ai-credits</code> for Copilot), and each task and each replay has a total cap.</li>
 <li>A replay runs each task once as a check, then 3 times only to compare a change. Each run is Developer, Reviewer and Tester, with no fixing.</li>
@@ -478,6 +496,8 @@ nav.toc{background:#f6f8fa;border:1px solid #d0d7de;border-radius:6px;padding:.6
 <li>Not yet tried live: a model call in Copilot CLI (including whether the proxy host list is complete for it), a full improvement round, calibration and replay under the tightened sandbox, and <code>/pipeline</code> typed in the VS Code windows.</li>
 <li>Replay compares only when the runtime&#39;s Reviewer and Tester calibration passed, stops at <code>--max-replay-usd</code>, re-runs a 2-of-3 task and a one-task gain, and requires every calibrated runtime to accept. Agent replies are saved in each run&#39;s <code>replies/</code> folder.</li>
 <li>Pipeline scores on Copilot come from the Copilot CLI, not Copilot Chat (4.1).</li>
+<li>Not re-reviewed: the last round of containment fixes.</li>
+<li>Accepted: a session can reach any localhost port; a process that detaches from its session survives, still sandboxed; agents cannot use shell heredocs inside the sandbox.</li>
 <li>Only synthetic data.</li>
 </ul>
 <h2 id="8-setup-amp-manual-steps-status">8. Setup &amp; manual steps status</h2>

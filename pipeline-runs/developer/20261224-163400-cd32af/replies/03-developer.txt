@@ -1,0 +1,7 @@
+All changes are within the allowed `scope_paths`. Summary:
+
+- `generate_run_id()` now stamps run IDs with local 12-hour AM/PM time (e.g. `20261224-041640PM-18080b`), no UTC/colons/spaces.
+- `run_pipeline_start` adds a `created_at_utc` ISO-8601 field to `state.json` (covers both quick and planned paths, since they share the same state dict).
+- `tools/review_doc.py::_rows()` now sorts entries by actual time via a new `_run_timestamp()` helper (uses `created_at_utc` when present, else parses the legacy run-id prefix as UTC).
+- Added `tests/test_pipeline.py` cases for the new run-id format/local-time behavior, and a new `tests/test_review_doc.py` verifying chronological ordering across mixed legacy/new-format runs and that legacy run folders stay untouched.
+- Full `pytest` suite and `ruff check .` both pass.

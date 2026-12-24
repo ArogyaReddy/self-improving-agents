@@ -1,5 +1,8 @@
 # How Each Role Knows What to Do (Reviewer, Advisor, Manager)
 
+> [!NOTE]
+> **Background (history).** This explains the ideas behind the roles, and the ideas still hold. Its file names are early examples: the locked tasks are in `pipeline-checks/developer/`, the change log is `pipeline-rejected-changes/developer.md`, and there are now six agents plus you. For what was built, read [04-pipeline-plan.md](04-pipeline-plan.md).
+
 > Answers to: "How does the Reviewer, Advisor and Manager know what to check, what to fix and what the existing code is, when requirements change every time?"
 
 ---
