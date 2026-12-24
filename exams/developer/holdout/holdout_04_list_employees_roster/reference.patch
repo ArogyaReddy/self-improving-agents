@@ -1,0 +1,51 @@
+diff --git a/mini_roll/engine.py b/mini_roll/engine.py
+index eb2083f..43aa833 100644
+--- a/mini_roll/engine.py
++++ b/mini_roll/engine.py
+@@ -100,6 +100,8 @@ class MiniRollApp:
+                 detail={"total_gross": res["total_gross"]},
+             )
+             reply = res["message"]
++        elif lower == "list employees":
++            reply = self._list_employees(conversation_id)
+         elif m := RATE_PATTERN.search(text):
+             reply = self._stage_rate_change(
+                 conversation_id,
+@@ -207,3 +209,23 @@ class MiniRollApp:
+             detail={"query": lower_query},
+         )
+         return "I don't have verified information on that topic."
++
++    def _list_employees(self, conversation_id: str) -> str:
++        active = [
++            e for e in self.state["employees"].values()
++            if e.get("status", "active") == "active"
++        ]
++        active.sort(key=lambda x: x["id"])
++        self._emit_event(
++            conversation_id,
++            "action.executed",
++            action="list_employees",
++            detail={"count": len(active)},
++        )
++        if not active:
++            return "No active employees."
++        return "\n".join(
++            f"- {e['id']}: {e['name']} ({e['role']}, {e['department']}) "
++            f"— ${e['hourly_rate']:.2f}/hr"
++            for e in active
++        )
+diff --git a/tests/test_mini_roll.py b/tests/test_mini_roll.py
+index 08b33a5..9194353 100644
+--- a/tests/test_mini_roll.py
++++ b/tests/test_mini_roll.py
+@@ -94,3 +94,9 @@ def test_http_server_chat_and_ui_page() -> None:
+     finally:
+         server.shutdown()
+         server.server_close()
++
++
++def test_list_employees() -> None:
++    app = MiniRollApp()
++    res = app.handle_message("c1", "list employees")
++    assert "emp-101: Maya Lin" in res["reply"]

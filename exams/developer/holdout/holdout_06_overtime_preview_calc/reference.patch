@@ -1,0 +1,32 @@
+diff --git a/mini_roll/actions.py b/mini_roll/actions.py
+index e628d05..e896313 100644
+--- a/mini_roll/actions.py
++++ b/mini_roll/actions.py
+@@ -25,7 +25,11 @@ def execute_preview_payroll(state: dict[str, Any]) -> dict[str, Any]:
+     for emp in state["employees"].values():
+         if emp.get("status", "active") != "active":
+             continue
+-        gross = float(emp["hourly_rate"]) * float(emp["hours"])
++        hrs = float(emp["hours"])
++        rate = float(emp["hourly_rate"])
++        reg = min(hrs, 80.0) * rate
++        ot = max(0.0, hrs - 80.0) * rate * 1.5
++        gross = reg + ot
+         total += gross
+         lines.append(
+             f"- {emp['name']}: ${gross:,.2f} "
+diff --git a/tests/test_mini_roll.py b/tests/test_mini_roll.py
+index 08b33a5..630262b 100644
+--- a/tests/test_mini_roll.py
++++ b/tests/test_mini_roll.py
+@@ -94,3 +94,10 @@ def test_http_server_chat_and_ui_page() -> None:
+     finally:
+         server.shutdown()
+         server.server_close()
++
++
++def test_overtime_payroll_preview() -> None:
++    app = MiniRollApp()
++    app.state["employees"]["emp-101"]["hours"] = 90.0
++    res = app.handle_message("c1", "preview payroll")
++    assert "Maya Lin: $2,280.00" in res["reply"]

@@ -1,0 +1,5 @@
+{
+  "case_id": "holdout_04_list_employees_roster",
+  "base_commit": "3df9ff0f77205164559357f592bcd398f46a1b1e",
+  "target_kind": "missed-requirement"
+}

@@ -1,0 +1,20 @@
+{
+  "title": "Add confirmation-gated reactivate employee action",
+  "goal": "Support 'reactivate employee <Name>' ('reactivate_employee') restoring an inactive employee to status='active' after confirmation.",
+  "acceptance_criteria": [
+    "Unknown or already-active employees emit action.rejected (action='reactivate_employee') without pending_action.",
+    "When an employee has status='inactive', 'reactivate employee <Name>' stages pending_action (action='reactivate_employee') and on 'yes' sets status='active', emits action.executed, and replies 'Reactivated <Name>.'."
+  ],
+  "ui_check_required": false,
+  "scope_paths": [
+    "mini_roll/engine.py",
+    "tests/test_mini_roll.py"
+  ],
+  "expected_test_changes": [],
+  "assumptions": [],
+  "plan_steps": [
+    "Reject unknown or already-active employee.",
+    "Stage and confirm reactivate_employee.",
+    "Add unit test."
+  ]
+}

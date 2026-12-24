@@ -1,0 +1,71 @@
+diff --git a/mini_roll/engine.py b/mini_roll/engine.py
+index eb2083f..43d0a8f 100644
+--- a/mini_roll/engine.py
++++ b/mini_roll/engine.py
+@@ -9,6 +9,8 @@ from typing import Any
+ from mini_roll.actions import execute_preview_payroll, execute_update_hourly_rate
+ from mini_roll.data import make_initial_state
+ 
++RENAME_CO_RE = re.compile(r"^rename\s+company\s+to\s+(?P<co>.+)$", re.IGNORECASE)
++
+ RATE_PATTERN = re.compile(
+     r"set\s+rate\s+(?P<name>[a-zA-Z][a-zA-Z\s.'-]+?)\s+to\s+\$?(?P<rate>-?\d+(?:\.\d+)?)\b",
+     re.IGNORECASE,
+@@ -100,6 +102,19 @@ class MiniRollApp:
+                 detail={"total_gross": res["total_gross"]},
+             )
+             reply = res["message"]
++        elif mc := RENAME_CO_RE.match(text):
++            co = mc.group('co').strip()
++            conv['pending_action'] = {
++                'action': 'update_company_name',
++                'params': {'company_name': co},
++            }
++            self._emit_event(
++                conversation_id,
++                'action.confirmation_requested',
++                action='update_company_name',
++                detail={'company_name': co},
++            )
++            reply = f"Confirm renaming company to {co}? Reply 'yes' or 'cancel'."
+         elif m := RATE_PATTERN.search(text):
+             reply = self._stage_rate_change(
+                 conversation_id,
+@@ -172,6 +187,20 @@ class MiniRollApp:
+         pending: dict[str, Any],
+     ) -> str:
+         conv["pending_action"] = None
++        if pending["action"] == "update_company_name":
++            co = pending["params"]["company_name"]
++            self.state["indicatives"]["company_name"] = co
++            for ec in self.conversations.values():
++                ec["indicatives_snapshot"] = copy.deepcopy(
++                    self.state["indicatives"]
++                )
++            self._emit_event(
++                conversation_id,
++                "action.executed",
++                action="update_company_name",
++                detail={"company_name": co},
++            )
++            return f"Renamed company to {co}."
+         if pending["action"] == "update_hourly_rate":
+             params = pending["params"]
+             res = execute_update_hourly_rate(
+diff --git a/tests/test_mini_roll.py b/tests/test_mini_roll.py
+index 08b33a5..bbce106 100644
+--- a/tests/test_mini_roll.py
++++ b/tests/test_mini_roll.py
+@@ -94,3 +94,12 @@ def test_http_server_chat_and_ui_page() -> None:
+     finally:
+         server.shutdown()
+         server.server_close()
++
++
++def test_rename_company_flow() -> None:
++    app = MiniRollApp()
++    app.handle_message("c2", "preview payroll")
++    app.handle_message("c1", "rename company to Cascade Coffee Co")
++    app.handle_message("c1", "yes")
++    snap = app.conversations["c2"]["indicatives_snapshot"]
++    assert snap["company_name"] == "Cascade Coffee Co"

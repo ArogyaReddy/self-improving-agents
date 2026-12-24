@@ -1,0 +1,20 @@
+{
+  "title": "Support semimonthly pay schedule updates across all conversation snapshots",
+  "goal": "Support 'set pay frequency to <weekly|biweekly|semimonthly|monthly>' ('set_pay_frequency') updating indicatives['pay_schedule'] and refreshing every existing conversation's indicatives_snapshot.",
+  "acceptance_criteria": [
+    "Values outside {'weekly', 'biweekly', 'semimonthly', 'monthly'} emit action.rejected (action='set_pay_frequency').",
+    "'set pay frequency to semimonthly' stages pending_action and on 'yes' updates indicatives['pay_schedule'] = 'semimonthly', refreshes all existing conversations' indicatives_snapshot, emits action.executed, and replies 'Pay frequency set to semimonthly.'."
+  ],
+  "ui_check_required": false,
+  "scope_paths": [
+    "mini_roll/engine.py",
+    "tests/test_mini_roll.py"
+  ],
+  "expected_test_changes": [],
+  "assumptions": [],
+  "plan_steps": [
+    "Validate allowed frequency values.",
+    "Stage and confirm set_pay_frequency, refreshing all conversation snapshots.",
+    "Add unit test."
+  ]
+}

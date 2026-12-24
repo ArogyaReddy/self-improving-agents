@@ -1,0 +1,40 @@
+diff --git a/mini_roll/engine.py b/mini_roll/engine.py
+index eb2083f..b504750 100644
+--- a/mini_roll/engine.py
++++ b/mini_roll/engine.py
+@@ -91,6 +91,17 @@ class MiniRollApp:
+                 detail=pending["params"],
+             )
+             reply = "Cancelled pending update. No employee records were changed."
++        elif pending is not None:
++            act = pending["action"]
++            self._emit_event(
++                conversation_id,
++                "action.blocked_by_pending",
++                action=act,
++            )
++            reply = (
++                f"Please confirm ('yes') or 'cancel' the pending {act} "
++                "before starting a new request."
++            )
+         elif "preview payroll" in lower or "payroll preview" in lower:
+             res = execute_preview_payroll(self.state)
+             self._emit_event(
+diff --git a/tests/test_mini_roll.py b/tests/test_mini_roll.py
+index 08b33a5..fe18c76 100644
+--- a/tests/test_mini_roll.py
++++ b/tests/test_mini_roll.py
+@@ -94,3 +94,13 @@ def test_http_server_chat_and_ui_page() -> None:
+     finally:
+         server.shutdown()
+         server.server_close()
++
++
++def test_pending_action_blocks_unrelated_turn() -> None:
++    app = MiniRollApp()
++    app.handle_message("c1", "set rate Maya Lin to 27.00")
++    blk = app.handle_message("c1", "preview payroll")
++    assert blk["events"][-1]["type"] == "action.blocked_by_pending"
++    assert blk["pending_action"] is not None
++    ok = app.handle_message("c1", "yes")
++    assert "$27.00/hr" in ok["reply"]

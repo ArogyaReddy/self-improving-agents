@@ -1,0 +1,20 @@
+{
+  "title": "Add read-only list employees roster action",
+  "goal": "Support 'list employees' ('list_employees' action) listing active employees sorted by employee id as '- <id>: <Name> (<Role>, <Department>) \u2014 $<rate:.2f>/hr'.",
+  "acceptance_criteria": [
+    "Sending 'list employees' emits action.executed (action='list_employees') and lists active employees sorted by id.",
+    "Inactive employees are omitted; if no employees are active, replies 'No active employees.'."
+  ],
+  "ui_check_required": false,
+  "scope_paths": [
+    "mini_roll/engine.py",
+    "tests/test_mini_roll.py"
+  ],
+  "expected_test_changes": [],
+  "assumptions": [],
+  "plan_steps": [
+    "Filter active employees sorted by id and format roster lines.",
+    "Emit action.executed (action='list_employees').",
+    "Add unit test."
+  ]
+}

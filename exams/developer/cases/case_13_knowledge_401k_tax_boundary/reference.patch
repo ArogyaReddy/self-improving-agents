@@ -1,0 +1,46 @@
+diff --git a/mini_roll/data.py b/mini_roll/data.py
+index b0eb1e1..d319b5f 100644
+--- a/mini_roll/data.py
++++ b/mini_roll/data.py
+@@ -40,6 +40,12 @@ KNOWLEDGE_TOPICS: dict[str, str] = {
+     "direct deposit": (
+         "Direct deposit changes take effect on the next scheduled payroll cycle."
+     ),
++    "401k": (
++        "Sunrise Roasters matches 100% of 401k contributions up to 4% of gross pay."
++    ),
++    "tax": (
++        "Payroll taxes are withheld based on federal and state W-4 elections."
++    ),
+     "pay schedule": (
+         "Sunrise Roasters LLC runs payroll on a biweekly schedule."
+     ),
+diff --git a/mini_roll/engine.py b/mini_roll/engine.py
+index eb2083f..cf4b372 100644
+--- a/mini_roll/engine.py
++++ b/mini_roll/engine.py
+@@ -194,7 +194,7 @@ class MiniRollApp:
+ 
+     def _answer_knowledge(self, conversation_id: str, lower_query: str) -> str:
+         for topic, answer in self.state["knowledge"].items():
+-            if topic in lower_query:
++            if re.search(rf"\b{re.escape(topic)}\b", lower_query):
+                 self._emit_event(
+                     conversation_id,
+                     "knowledge.answered",
+diff --git a/tests/test_mini_roll.py b/tests/test_mini_roll.py
+index 08b33a5..78cfbfb 100644
+--- a/tests/test_mini_roll.py
++++ b/tests/test_mini_roll.py
+@@ -94,3 +94,11 @@ def test_http_server_chat_and_ui_page() -> None:
+     finally:
+         server.shutdown()
+         server.server_close()
++
++
++def test_401k_and_tax_word_boundaries() -> None:
++    app = MiniRollApp()
++    assert "4% of gross pay" in app.handle_message("c1", "401k match")["reply"]
++    assert "W-4" in app.handle_message("c1", "How does tax work?")["reply"]
++    unm = app.handle_message("c1", "Explain taxonomy and syntax")
++    assert unm["events"][-1]["type"] == "knowledge.unmatched"

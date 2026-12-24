@@ -1,0 +1,21 @@
+{
+  "title": "Add 401k and tax knowledge topics with whole-word matching",
+  "goal": "Add '401k' and 'tax' topics to KNOWLEDGE_TOPICS and enforce word-boundary topic matching so words like 'taxonomy' or 'syntax' remain unmatched.",
+  "acceptance_criteria": [
+    "KNOWLEDGE_TOPICS includes '401k' -> 'Sunrise Roasters matches 100% of 401k contributions up to 4% of gross pay.' and 'tax' -> 'Payroll taxes are withheld based on federal and state W-4 elections.'.",
+    "Queries containing 'taxonomy' or 'syntax' emit knowledge.unmatched rather than matching 'tax'."
+  ],
+  "ui_check_required": false,
+  "scope_paths": [
+    "mini_roll/data.py",
+    "mini_roll/engine.py",
+    "tests/test_mini_roll.py"
+  ],
+  "expected_test_changes": [],
+  "assumptions": [],
+  "plan_steps": [
+    "Add '401k' and 'tax' to KNOWLEDGE_TOPICS.",
+    "Match topics with word-boundary regex in _answer_knowledge.",
+    "Add unit tests."
+  ]
+}

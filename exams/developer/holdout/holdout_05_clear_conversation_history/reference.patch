@@ -1,0 +1,45 @@
+diff --git a/mini_roll/engine.py b/mini_roll/engine.py
+index eb2083f..727cf3f 100644
+--- a/mini_roll/engine.py
++++ b/mini_roll/engine.py
+@@ -80,6 +80,22 @@ class MiniRollApp:
+         lower = text.lower()
+         pending = conv["pending_action"]
+ 
++        if lower == "clear chat":
++            conv["messages"] = []
++            conv["pending_action"] = None
++            self._emit_event(conversation_id, "conversation.cleared")
++            reply = "Conversation history cleared."
++            conv["messages"].append({"role": "assistant", "text": reply})
++            return {
++                "conversation_id": conversation_id,
++                "reply": reply,
++                "pending_action": None,
++                "messages": list(conv["messages"]),
++                "events": [
++                    e for e in self.events if e["conversation_id"] == conversation_id
++                ],
++            }
++
+         if pending is not None and lower in {"yes", "y", "confirm"}:
+             reply = self._confirm_pending(conversation_id, conv, pending)
+         elif pending is not None and lower in {"no", "n", "cancel"}:
+diff --git a/tests/test_mini_roll.py b/tests/test_mini_roll.py
+index 08b33a5..042bd81 100644
+--- a/tests/test_mini_roll.py
++++ b/tests/test_mini_roll.py
+@@ -94,3 +94,13 @@ def test_http_server_chat_and_ui_page() -> None:
+     finally:
+         server.shutdown()
+         server.server_close()
++
++
++def test_clear_chat_isolated_to_conversation() -> None:
++    app = MiniRollApp()
++    app.handle_message("c1", "set rate Maya Lin to 29.00")
++    app.handle_message("c2", "preview payroll")
++    clr = app.handle_message("c1", "clear chat")
++    assert clr["pending_action"] is None
++    assert len(clr["messages"]) == 1
++    assert len(app.conversations["c2"]["messages"]) == 2

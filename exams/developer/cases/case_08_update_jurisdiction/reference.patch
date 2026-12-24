@@ -1,0 +1,86 @@
+diff --git a/mini_roll/engine.py b/mini_roll/engine.py
+index eb2083f..d8476b9 100644
+--- a/mini_roll/engine.py
++++ b/mini_roll/engine.py
+@@ -9,6 +9,8 @@ from typing import Any
+ from mini_roll.actions import execute_preview_payroll, execute_update_hourly_rate
+ from mini_roll.data import make_initial_state
+ 
++JURIS_RE = re.compile(r"^set\s+jurisdiction\s+to\s+(?P<code>\S+)\s*$", re.IGNORECASE)
++
+ RATE_PATTERN = re.compile(
+     r"set\s+rate\s+(?P<name>[a-zA-Z][a-zA-Z\s.'-]+?)\s+to\s+\$?(?P<rate>-?\d+(?:\.\d+)?)\b",
+     re.IGNORECASE,
+@@ -100,6 +102,8 @@ class MiniRollApp:
+                 detail={"total_gross": res["total_gross"]},
+             )
+             reply = res["message"]
++        elif mj := JURIS_RE.match(text):
++            reply = self._stage_jurisdiction(conversation_id, conv, mj.group('code'))
+         elif m := RATE_PATTERN.search(text):
+             reply = self._stage_rate_change(
+                 conversation_id,
+@@ -172,6 +176,20 @@ class MiniRollApp:
+         pending: dict[str, Any],
+     ) -> str:
+         conv["pending_action"] = None
++        if pending["action"] == "update_jurisdiction":
++            st_code = pending["params"]["state_jurisdiction"]
++            self.state["indicatives"]["state_jurisdiction"] = st_code
++            for ec in self.conversations.values():
++                ec["indicatives_snapshot"] = copy.deepcopy(
++                    self.state["indicatives"]
++                )
++            self._emit_event(
++                conversation_id,
++                "action.executed",
++                action="update_jurisdiction",
++                detail={"state_jurisdiction": st_code},
++            )
++            return f"Updated jurisdiction to {st_code}."
+         if pending["action"] == "update_hourly_rate":
+             params = pending["params"]
+             res = execute_update_hourly_rate(
+@@ -207,3 +225,27 @@ class MiniRollApp:
+             detail={"query": lower_query},
+         )
+         return "I don't have verified information on that topic."
++
++    def _stage_jurisdiction(
++        self, conversation_id: str, conv: dict[str, Any], raw_code: str
++    ) -> str:
++        code = raw_code.strip().upper()
++        if len(code) != 2 or not code.isalpha():
++            self._emit_event(
++                conversation_id,
++                "action.rejected",
++                action="update_jurisdiction",
++                detail={"reason": "invalid_jurisdiction", "code": raw_code},
++            )
++            return "Jurisdiction must be a 2-letter state code."
++        conv["pending_action"] = {
++            "action": "update_jurisdiction",
++            "params": {"state_jurisdiction": code},
++        }
++        self._emit_event(
++            conversation_id,
++            "action.confirmation_requested",
++            action="update_jurisdiction",
++            detail={"state_jurisdiction": code},
++        )
++        return f"Confirm setting jurisdiction to {code}? Reply 'yes' or 'cancel'."
+diff --git a/tests/test_mini_roll.py b/tests/test_mini_roll.py
+index 08b33a5..3977e7e 100644
+--- a/tests/test_mini_roll.py
++++ b/tests/test_mini_roll.py
+@@ -94,3 +94,10 @@ def test_http_server_chat_and_ui_page() -> None:
+     finally:
+         server.shutdown()
+         server.server_close()
++
++
++def test_jurisdiction_flow() -> None:
++    app = MiniRollApp()
++    app.handle_message("c1", "set jurisdiction to wa")
++    ok = app.handle_message("c1", "yes")
++    assert "WA" in ok["reply"]

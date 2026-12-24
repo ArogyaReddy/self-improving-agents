@@ -1,0 +1,21 @@
+{
+  "title": "Add confirmation-gated hire employee action",
+  "goal": "Support 'hire <Name> as <Role> in <Department> at $<rate>/hr' ('hire_employee') creating a new active employee with default hours=80.0 and next sequential ID ('emp-103') upon confirmation.",
+  "acceptance_criteria": [
+    "Rate <= 0 or duplicate employee name (case-insensitive) emits action.rejected (action='hire_employee') with no pending_action.",
+    "'hire Sam Patel as Baker in Production at $25.00/hr' stages pending_action (action='hire_employee') and on 'yes' adds emp-103 with 80.0h, emits action.executed, and replies 'Hired Sam Patel (emp-103) at $25.00/hr.'.",
+    "Subsequent 'preview payroll' includes Sam Patel ($2,000.00) for a total of $6,200.00."
+  ],
+  "ui_check_required": false,
+  "scope_paths": [
+    "mini_roll/engine.py",
+    "tests/test_mini_roll.py"
+  ],
+  "expected_test_changes": [],
+  "assumptions": [],
+  "plan_steps": [
+    "Match hire syntax and validate rate > 0 and unique employee name.",
+    "Stage and confirm hire_employee assigning next emp-<N> id.",
+    "Add unit test."
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "title": "Calculate 1.5x overtime pay above 80 biweekly hours in payroll preview",
+  "goal": "Update execute_preview_payroll so hours up to 80.0 are paid at 1.0x hourly_rate and any hours above 80.0 are paid at 1.5x hourly_rate.",
+  "acceptance_criteria": [
+    "Employees with hours <= 80.0 compute the exact same gross pay as before ($4,200.00 baseline total).",
+    "Employees with hours > 80.0 receive 1.0x rate on the first 80.0 hours plus 1.5x rate on (hours - 80.0) overtime hours (e.g. Maya Lin at 90h @ $24/hr -> $1,920 + $360 = $2,280.00)."
+  ],
+  "ui_check_required": false,
+  "scope_paths": [
+    "mini_roll/actions.py",
+    "tests/test_mini_roll.py"
+  ],
+  "expected_test_changes": [],
+  "assumptions": [],
+  "plan_steps": [
+    "Compute regular (<=80h) and overtime (>80h at 1.5x) in execute_preview_payroll.",
+    "Add unit test for >80h overtime preview."
+  ]
+}

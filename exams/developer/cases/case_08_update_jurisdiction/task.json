@@ -1,0 +1,20 @@
+{
+  "title": "Add confirmation-gated set jurisdiction action",
+  "goal": "Support 'set jurisdiction to <2-letter code>' ('update_jurisdiction') updating state_jurisdiction (uppercased) across state and active conversation snapshots.",
+  "acceptance_criteria": [
+    "Non-2-letter alphabetic codes (e.g. 'OREGON' or '12') emit action.rejected (action='update_jurisdiction') without pending_action.",
+    "'set jurisdiction to wa' stages pending_action and on 'yes' sets indicatives['state_jurisdiction'] = 'WA', refreshes all conversations' indicatives_snapshot, emits action.executed, and replies 'Updated jurisdiction to WA.'."
+  ],
+  "ui_check_required": false,
+  "scope_paths": [
+    "mini_roll/engine.py",
+    "tests/test_mini_roll.py"
+  ],
+  "expected_test_changes": [],
+  "assumptions": [],
+  "plan_steps": [
+    "Validate 2-letter alphabetic code and uppercase it.",
+    "Stage and confirm update_jurisdiction, refreshing all conversation snapshots.",
+    "Add unit tests."
+  ]
+}

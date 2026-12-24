@@ -1,0 +1,20 @@
+{
+  "title": "Add confirmation-gated transfer department action",
+  "goal": "Support 'transfer <Name> to <Department>' ('transfer_department') updating an employee's department after confirmation.",
+  "acceptance_criteria": [
+    "Unknown employee emits action.rejected (action='transfer_department') without pending_action.",
+    "'transfer Maya Lin to Operations' stages pending_action (action='transfer_department') and on 'yes' sets Maya Lin's department to 'Operations', emits action.executed, and replies 'Transferred Maya Lin to Operations.'."
+  ],
+  "ui_check_required": false,
+  "scope_paths": [
+    "mini_roll/engine.py",
+    "tests/test_mini_roll.py"
+  ],
+  "expected_test_changes": [],
+  "assumptions": [],
+  "plan_steps": [
+    "Match 'transfer <Name> to <Department>'.",
+    "Stage and confirm transfer_department.",
+    "Add unit test."
+  ]
+}

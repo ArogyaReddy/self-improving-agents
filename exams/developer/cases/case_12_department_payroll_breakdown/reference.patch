@@ -1,0 +1,53 @@
+diff --git a/mini_roll/engine.py b/mini_roll/engine.py
+index eb2083f..3dca212 100644
+--- a/mini_roll/engine.py
++++ b/mini_roll/engine.py
+@@ -100,6 +100,8 @@ class MiniRollApp:
+                 detail={"total_gross": res["total_gross"]},
+             )
+             reply = res["message"]
++        elif lower == "department payroll":
++            reply = self._department_payroll(conversation_id)
+         elif m := RATE_PATTERN.search(text):
+             reply = self._stage_rate_change(
+                 conversation_id,
+@@ -207,3 +209,25 @@ class MiniRollApp:
+             detail={"query": lower_query},
+         )
+         return "I don't have verified information on that topic."
++
++    def _department_payroll(self, conversation_id: str) -> str:
++        buckets: dict[str, list[float]] = {}
++        for emp in self.state["employees"].values():
++            if emp.get("status", "active") != "active":
++                continue
++            gross = float(emp["hourly_rate"]) * float(emp["hours"])
++            buckets.setdefault(emp["department"], []).append(gross)
++        lines: list[str] = []
++        total = 0.0
++        for dept in sorted(buckets):
++            sub = sum(buckets[dept])
++            total += sub
++            lines.append(f"- {dept} ({len(buckets[dept])}): ${sub:,.2f}")
++        lines.append(f"Total gross: ${total:,.2f}")
++        self._emit_event(
++            conversation_id,
++            "action.executed",
++            action="department_payroll",
++            detail={"total_gross": round(total, 2)},
++        )
++        return "\n".join(lines)
+diff --git a/tests/test_mini_roll.py b/tests/test_mini_roll.py
+index 08b33a5..c7353de 100644
+--- a/tests/test_mini_roll.py
++++ b/tests/test_mini_roll.py
+@@ -94,3 +94,9 @@ def test_http_server_chat_and_ui_page() -> None:
+     finally:
+         server.shutdown()
+         server.server_close()
++
++
++def test_department_payroll() -> None:
++    app = MiniRollApp()
++    res = app.handle_message("c1", "department payroll")
++    assert "- Production (1): $2,280.00" in res["reply"]

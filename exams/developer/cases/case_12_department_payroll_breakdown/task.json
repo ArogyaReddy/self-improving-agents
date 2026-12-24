@@ -1,0 +1,20 @@
+{
+  "title": "Add read-only department payroll breakdown action",
+  "goal": "Support 'department payroll' ('department_payroll' action) summarizing active headcount and gross pay per department sorted alphabetically.",
+  "acceptance_criteria": [
+    "Sending 'department payroll' emits action.executed (action='department_payroll') and lists active departments alphabetically formatted as '- <Department> (<count>): $<subtotal:,.2f>' followed by 'Total gross: $<total:,.2f>'.",
+    "Inactive employees are excluded from both department headcount and gross subtotal."
+  ],
+  "ui_check_required": false,
+  "scope_paths": [
+    "mini_roll/engine.py",
+    "tests/test_mini_roll.py"
+  ],
+  "expected_test_changes": [],
+  "assumptions": [],
+  "plan_steps": [
+    "Aggregate active employees by department sorted alphabetically.",
+    "Emit action.executed (action='department_payroll') and return formatted breakdown.",
+    "Add unit test."
+  ]
+}

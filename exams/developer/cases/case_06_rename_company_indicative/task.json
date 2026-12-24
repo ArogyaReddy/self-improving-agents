@@ -1,0 +1,21 @@
+{
+  "title": "Add confirmation-gated rename company action",
+  "goal": "Support 'rename company to <New Name>' ('update_company_name') updating company_name in Mini-ROLL indicatives and keeping active conversations consistent.",
+  "acceptance_criteria": [
+    "'rename company to Cascade Coffee Co' stages pending_action (action='update_company_name') and emits action.confirmation_requested.",
+    "On 'yes', updates indicatives['company_name'] to 'Cascade Coffee Co', emits action.executed (action='update_company_name'), and replies 'Renamed company to Cascade Coffee Co.'.",
+    "Subsequent payroll previews and all existing conversations' indicatives_snapshot reflect 'Cascade Coffee Co'."
+  ],
+  "ui_check_required": false,
+  "scope_paths": [
+    "mini_roll/engine.py",
+    "tests/test_mini_roll.py"
+  ],
+  "expected_test_changes": [],
+  "assumptions": [],
+  "plan_steps": [
+    "Match 'rename company to <Name>' and stage update_company_name.",
+    "On confirm, update state['indicatives']['company_name'] and refresh all conversations' indicatives_snapshot.",
+    "Add unit test in tests/test_mini_roll.py."
+  ]
+}

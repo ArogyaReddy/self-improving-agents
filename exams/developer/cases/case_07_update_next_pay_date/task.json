@@ -1,0 +1,21 @@
+{
+  "title": "Add confirmation-gated set next pay date action",
+  "goal": "Support 'set next pay date to <YYYY-MM-DD>' ('update_next_pay_date') with real calendar validation and multi-conversation snapshot consistency.",
+  "acceptance_criteria": [
+    "Invalid calendar dates (such as '2027-02-30') emit action.rejected (action='update_next_pay_date') with no pending_action.",
+    "'set next pay date to 2027-01-29' stages pending_action and on 'yes' updates indicatives['next_pay_date'] to '2027-01-29', emits action.executed, and replies 'Updated next pay date to 2027-01-29.'.",
+    "All existing conversations' indicatives_snapshot['next_pay_date'] reflect '2027-01-29'."
+  ],
+  "ui_check_required": false,
+  "scope_paths": [
+    "mini_roll/engine.py",
+    "tests/test_mini_roll.py"
+  ],
+  "expected_test_changes": [],
+  "assumptions": [],
+  "plan_steps": [
+    "Validate YYYY-MM-DD with datetime.date.fromisoformat.",
+    "Stage and confirm update_next_pay_date, refreshing all conversation snapshots.",
+    "Add unit tests for valid and invalid dates."
+  ]
+}

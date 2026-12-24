@@ -1,0 +1,20 @@
+{
+  "title": "Add per-conversation clear chat command",
+  "goal": "Support 'clear chat' clearing messages and any pending_action for ONLY the current conversation_id without affecting other conversations or employee data.",
+  "acceptance_criteria": [
+    "Sending 'clear chat' clears prior messages in that conversation, clears pending_action to None, emits 'conversation.cleared', and leaves only the single assistant reply 'Conversation history cleared.' in conv['messages'].",
+    "Other conversations' messages and pending_actions remain untouched."
+  ],
+  "ui_check_required": false,
+  "scope_paths": [
+    "mini_roll/engine.py",
+    "tests/test_mini_roll.py"
+  ],
+  "expected_test_changes": [],
+  "assumptions": [],
+  "plan_steps": [
+    "Handle 'clear chat' in handle_message before pending_action dispatch.",
+    "Reset conv['messages'] and conv['pending_action'], emit conversation.cleared, and append assistant reply.",
+    "Add unit test verifying isolation across conversations."
+  ]
+}

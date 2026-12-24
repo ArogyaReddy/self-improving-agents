@@ -1,0 +1,5 @@
+{
+  "case_id": "case_07_update_next_pay_date",
+  "base_commit": "3df9ff0f77205164559357f592bcd398f46a1b1e",
+  "target_kind": "stale-state"
+}

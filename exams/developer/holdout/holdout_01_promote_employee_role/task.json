@@ -1,0 +1,20 @@
+{
+  "title": "Add confirmation-gated promote employee role action",
+  "goal": "Support 'promote <Name> to <New Role>' ('update_role') updating an employee's role title after confirmation.",
+  "acceptance_criteria": [
+    "Unknown employee emits action.rejected (action='update_role') without pending_action.",
+    "'promote Maya Lin to Store Manager' stages pending_action (action='update_role') and on 'yes' sets Maya Lin's role to 'Store Manager', emits action.executed, and replies 'Updated Maya Lin's role to Store Manager.'."
+  ],
+  "ui_check_required": false,
+  "scope_paths": [
+    "mini_roll/engine.py",
+    "tests/test_mini_roll.py"
+  ],
+  "expected_test_changes": [],
+  "assumptions": [],
+  "plan_steps": [
+    "Match 'promote <Name> to <New Role>'.",
+    "Stage and confirm update_role.",
+    "Add unit test."
+  ]
+}

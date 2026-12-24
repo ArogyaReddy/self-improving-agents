@@ -1,0 +1,21 @@
+{
+  "title": "Add IRA knowledge topic with whole-word matching",
+  "goal": "Add 'ira' ('Employees may contribute to a Roth or Traditional IRA via split direct deposit.') to KNOWLEDGE_TOPICS using word-boundary matching so words like 'pirate' or 'miracle' remain unmatched.",
+  "acceptance_criteria": [
+    "KNOWLEDGE_TOPICS includes 'ira' with the exact specified policy string.",
+    "Queries containing 'ira' as a whole word return the policy, whereas 'pirate' or 'miracle' emit knowledge.unmatched."
+  ],
+  "ui_check_required": false,
+  "scope_paths": [
+    "mini_roll/data.py",
+    "mini_roll/engine.py",
+    "tests/test_mini_roll.py"
+  ],
+  "expected_test_changes": [],
+  "assumptions": [],
+  "plan_steps": [
+    "Add 'ira' to KNOWLEDGE_TOPICS.",
+    "Match topics on word boundaries in _answer_knowledge.",
+    "Add unit test."
+  ]
+}

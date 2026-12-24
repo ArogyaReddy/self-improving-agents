@@ -1,0 +1,20 @@
+{
+  "title": "Guard pending_action against unrelated messages before confirmation",
+  "goal": "When a conversation has an unconfirmed pending_action and receives any message other than yes/y/confirm or no/n/cancel, keep pending_action intact, emit 'action.blocked_by_pending', and ask the user to confirm or cancel first.",
+  "acceptance_criteria": [
+    "While pending_action is non-None, sending an unrelated message (e.g. 'preview payroll') leaves pending_action unchanged, emits event type='action.blocked_by_pending' (action=pending['action']), and replies \"Please confirm ('yes') or 'cancel' the pending <action> before starting a new request.\".",
+    "Sending 'yes' on the next turn still confirms and executes the original pending_action."
+  ],
+  "ui_check_required": false,
+  "scope_paths": [
+    "mini_roll/engine.py",
+    "tests/test_mini_roll.py"
+  ],
+  "expected_test_changes": [],
+  "assumptions": [],
+  "plan_steps": [
+    "Add elif pending is not None branch right after confirm/cancel checks in handle_message.",
+    "Emit action.blocked_by_pending and keep pending_action.",
+    "Add unit test."
+  ]
+}

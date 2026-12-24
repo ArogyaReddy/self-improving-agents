@@ -1,0 +1,87 @@
+diff --git a/mini_roll/engine.py b/mini_roll/engine.py
+index eb2083f..f6d0ea9 100644
+--- a/mini_roll/engine.py
++++ b/mini_roll/engine.py
+@@ -9,6 +9,8 @@ from typing import Any
+ from mini_roll.actions import execute_preview_payroll, execute_update_hourly_rate
+ from mini_roll.data import make_initial_state
+ 
++PROMOTE_RE = re.compile(r"^promote\s+(?P<name>.+?)\s+to\s+(?P<role>.+)$", re.IGNORECASE)
++
+ RATE_PATTERN = re.compile(
+     r"set\s+rate\s+(?P<name>[a-zA-Z][a-zA-Z\s.'-]+?)\s+to\s+\$?(?P<rate>-?\d+(?:\.\d+)?)\b",
+     re.IGNORECASE,
+@@ -100,6 +102,10 @@ class MiniRollApp:
+                 detail={"total_gross": res["total_gross"]},
+             )
+             reply = res["message"]
++        elif mpr := PROMOTE_RE.match(text):
++            reply = self._stage_promote(
++                conversation_id, conv, mpr.group('name'), mpr.group('role')
++            )
+         elif m := RATE_PATTERN.search(text):
+             reply = self._stage_rate_change(
+                 conversation_id,
+@@ -172,6 +178,18 @@ class MiniRollApp:
+         pending: dict[str, Any],
+     ) -> str:
+         conv["pending_action"] = None
++        if pending["action"] == "update_role":
++            eid = pending["params"]["employee_id"]
++            nrole = pending["params"]["role"]
++            emp = self.state["employees"][eid]
++            emp["role"] = nrole
++            self._emit_event(
++                conversation_id,
++                "action.executed",
++                action="update_role",
++                detail={"employee_id": eid, "role": nrole},
++            )
++            return f"Updated {emp['name']}'s role to {nrole}."
+         if pending["action"] == "update_hourly_rate":
+             params = pending["params"]
+             res = execute_update_hourly_rate(
+@@ -207,3 +225,28 @@ class MiniRollApp:
+             detail={"query": lower_query},
+         )
+         return "I don't have verified information on that topic."
++
++    def _stage_promote(
++        self, conversation_id: str, conv: dict[str, Any], name: str, role: str
++    ) -> str:
++        emp = self.get_employee_by_name(name)
++        clean_role = role.strip()
++        if emp is None or not clean_role:
++            self._emit_event(
++                conversation_id,
++                "action.rejected",
++                action="update_role",
++                detail={"reason": "unknown_employee"},
++            )
++            return f"Could not find an employee named '{name.strip()}'."
++        conv["pending_action"] = {
++            "action": "update_role",
++            "params": {"employee_id": emp["id"], "role": clean_role},
++        }
++        self._emit_event(
++            conversation_id,
++            "action.confirmation_requested",
++            action="update_role",
++            detail={"employee_id": emp["id"], "role": clean_role},
++        )
++        return f"Confirm promoting {emp['name']} to {clean_role}? Reply 'yes'."
+diff --git a/tests/test_mini_roll.py b/tests/test_mini_roll.py
+index 08b33a5..3c5cd86 100644
+--- a/tests/test_mini_roll.py
++++ b/tests/test_mini_roll.py
+@@ -94,3 +94,10 @@ def test_http_server_chat_and_ui_page() -> None:
+     finally:
+         server.shutdown()
+         server.server_close()
++
++
++def test_promote_role() -> None:
++    app = MiniRollApp()
++    app.handle_message("c1", "promote Maya Lin to Store Manager")
++    ok = app.handle_message("c1", "yes")
++    assert "Store Manager" in ok["reply"]

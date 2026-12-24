@@ -1,0 +1,5 @@
+{
+  "case_id": "holdout_01_promote_employee_role",
+  "base_commit": "3df9ff0f77205164559357f592bcd398f46a1b1e",
+  "target_kind": "missing-confirmation"
+}
