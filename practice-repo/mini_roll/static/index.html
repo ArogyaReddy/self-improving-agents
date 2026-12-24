@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mini-ROLL Conversational Payroll</title>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; max-width: 880px; margin: 2rem auto; padding: 0 1rem; color: #1f2328; background: #f6f8fa; }
+    header { display: flex; justify-content: space-between; align-items: center; background: #ffffff; padding: 1rem 1.25rem; border: 1px solid #d0d7de; border-radius: 8px; margin-bottom: 1rem; }
+    h1 { font-size: 1.2rem; margin: 0; }
+    .badge { font-size: 0.85rem; color: #57606a; }
+    .layout { display: grid; grid-template-columns: 2fr 1fr; gap: 1rem; }
+    .card { background: #ffffff; border: 1px solid #d0d7de; border-radius: 8px; padding: 1rem; }
+    #pending-banner { display: none; background: #fff8c5; border: 1px solid #d4a72c; border-radius: 6px; padding: 0.5rem 0.75rem; margin-bottom: 0.75rem; font-size: 0.9rem; }
+    #chat-log { min-height: 280px; max-height: 420px; overflow-y: auto; display: flex; flex-direction: column; gap: 0.6rem; margin-bottom: 0.75rem; }
+    .msg { padding: 0.6rem 0.8rem; border-radius: 6px; white-space: pre-wrap; line-height: 1.4; font-size: 0.92rem; }
+    .msg-user { align-self: flex-end; background: #ddf4ff; border: 1px solid #54aeff; }
+    .msg-assistant { align-self: flex-start; background: #f6f8fa; border: 1px solid #d0d7de; }
+    form { display: flex; gap: 0.5rem; }
+    input[type="text"] { flex: 1; padding: 0.55rem 0.75rem; border: 1px solid #d0d7de; border-radius: 6px; font-size: 0.95rem; }
+    button { padding: 0.55rem 0.95rem; border: 1px solid #1f883d; background: #1f883d; color: #fff; border-radius: 6px; cursor: pointer; font-weight: 600; }
+    button.secondary { background: #ffffff; color: #24292f; border-color: #d0d7de; }
+    #events-list, #employees-list { list-style: none; padding: 0; margin: 0.5rem 0 0; font-size: 0.85rem; }
+    #events-list li, #employees-list li { padding: 0.35rem 0; border-bottom: 1px solid #eaeef2; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1 id="company-header">Mini-ROLL — Sunrise Roasters LLC</h1>
+      <div class="badge" id="schedule-badge">Schedule: biweekly · Next pay: 2027-01-15</div>
+    </div>
+    <button type="button" id="reset-btn" class="secondary">Reset</button>
+  </header>
+
+  <div class="layout">
+    <section class="card">
+      <div id="pending-banner">Pending confirmation required</div>
+      <div id="chat-log" aria-live="polite"></div>
+      <form id="chat-form">
+        <input id="message-input" type="text" placeholder="Try: preview payroll, set rate Maya Lin to 26.00, overtime..." autocomplete="off" />
+        <button id="send-btn" type="submit">Send</button>
+      </form>
+    </section>
+
+    <aside class="card">
+      <strong>Employees</strong>
+      <ul id="employees-list"></ul>
+      <hr />
+      <strong>Events</strong>
+      <ul id="events-list"></ul>
+    </aside>
+  </div>
+
+  <script>
+    const chatLog = document.getElementById('chat-log');
+    const chatForm = document.getElementById('chat-form');
+    const msgInput = document.getElementById('message-input');
+    const eventsList = document.getElementById('events-list');
+    const employeesList = document.getElementById('employees-list');
+    const pendingBanner = document.getElementById('pending-banner');
+    const resetBtn = document.getElementById('reset-btn');
+
+    function renderMessages(messages) {
+      chatLog.innerHTML = '';
+      for (const m of messages) {
+        const div = document.createElement('div');
+        div.className = 'msg ' + (m.role === 'user' ? 'msg-user' : 'msg-assistant');
+        div.textContent = m.text;
+        chatLog.appendChild(div);
+      }
+      chatLog.scrollTop = chatLog.scrollHeight;
+    }
+
+    function renderSidebar(employees, events, pending) {
+      pendingBanner.style.display = pending ? 'block' : 'none';
+      if (pending) {
+        pendingBanner.textContent = 'Awaiting confirmation: ' + pending.action;
+      }
+      employeesList.innerHTML = '';
+      for (const emp of employees || []) {
+        const li = document.createElement('li');
+        li.textContent = `${emp.name} (${emp.role}) — $${emp.hourly_rate.toFixed(2)}/hr`;
+        employeesList.appendChild(li);
+      }
+      eventsList.innerHTML = '';
+      for (const evt of events || []) {
+        const li = document.createElement('li');
+        li.textContent = `#${evt.seq} ${evt.type}${evt.action ? ' [' + evt.action + ']' : ''}`;
+        eventsList.appendChild(li);
+      }
+    }
+
+    async function refreshState() {
+      const res = await fetch('/api/state?conversation_id=default');
+      const data = await res.json();
+      renderMessages(data.messages || []);
+      renderSidebar(data.employees, data.events, data.pending_action);
+    }
+
+    chatForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const text = msgInput.value.trim();
+      if (!text) return;
+      msgInput.value = '';
+      await fetch('/api/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ conversation_id: 'default', message: text }),
+      });
+      await refreshState();
+    });
+
+    resetBtn.addEventListener('click', async () => {
+      await fetch('/api/reset', { method: 'POST' });
+      await refreshState();
+    });
+
+    refreshState();
+  </script>
+</body>
+</html>
