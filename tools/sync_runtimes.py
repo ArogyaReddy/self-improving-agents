@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Sync canonical agents and skills from kit/ into .claude/ and .github/.
 
-Enforces F22 safeguards:
+Enforces F22 & F23 safeguards:
 - Fails (exit 1) when kit/ contains 0 canonical files.
+- Renders per-runtime agent frontmatter (.claude/agents/*.md vs .github/agents/*.agent.md)
+  so read-only roles (such as axon-reviewer) enforce valid runtime-specific tool restrictions.
 - Detects (--check) and removes orphan files in .claude/ and .github/.
 - Never overwrites or deletes an existing Reviewer runtime copy without --allow-reviewer.
 """
@@ -10,7 +12,6 @@ Enforces F22 safeguards:
 from __future__ import annotations
 
 import argparse
-import shutil
 import sys
 from pathlib import Path
 
@@ -21,6 +22,55 @@ LOCKED_REVIEWER_NAMES = {"axon-reviewer.md", "axon-reviewer.agent.md"}
 
 def is_locked_reviewer(path: Path) -> bool:
     return path.name in LOCKED_REVIEWER_NAMES
+
+
+def render_agent_markdown(raw_text: str, runtime: str) -> str:
+    """Translate canonical kit/agents/*.md frontmatter into claude or copilot format."""
+    if not raw_text.startswith("---\n"):
+        return raw_text
+    end_idx = raw_text.find("\n---\n", 4)
+    if end_idx == -1:
+        return raw_text
+
+    fm_block = raw_text[4:end_idx]
+    body = raw_text[end_idx + 5 :]
+
+    fields: dict[str, str] = {}
+    passthrough: list[str] = []
+    for line in fm_block.splitlines():
+        if ":" in line:
+            key, val = line.split(":", 1)
+            k = key.strip()
+            v = val.strip()
+            if k in {"claude_tools", "claude_disallowed_tools", "copilot_tools"}:
+                fields[k] = v
+                continue
+            fields[k] = v
+        passthrough.append(line)
+
+    if not any(k in fields for k in ("claude_tools", "claude_disallowed_tools", "copilot_tools")):
+        return raw_text
+
+    out_lines = list(passthrough)
+    if runtime == "claude":
+        if "claude_tools" in fields:
+            out_lines.append(f"tools: {fields['claude_tools']}")
+        if "claude_disallowed_tools" in fields:
+            out_lines.append(f"disallowedTools: {fields['claude_disallowed_tools']}")
+    elif runtime == "copilot":
+        if "copilot_tools" in fields:
+            out_lines.append(f"tools: {fields['copilot_tools']}")
+            out_lines.append("strict-tools-list: true")
+
+    return "---\n" + "\n".join(out_lines) + "\n---\n" + body
+
+
+def render_target_bytes(src: Path, dst: Path) -> bytes:
+    if src.parent.name == "agents" and src.suffix == ".md":
+        text = src.read_text(encoding="utf-8")
+        runtime = "copilot" if dst.name.endswith(".agent.md") else "claude"
+        return render_agent_markdown(text, runtime).encode("utf-8")
+    return src.read_bytes()
 
 
 def expected_mappings(root: Path = ROOT) -> list[tuple[Path, Path]]:
@@ -35,7 +85,6 @@ def expected_mappings(root: Path = ROOT) -> list[tuple[Path, Path]]:
 
     if kit_agents.is_dir():
         for src in sorted(kit_agents.glob("*.md")):
-            # Claude Code uses <name>.md; VS Code Copilot uses <name>.agent.md
             pairs.append((src, claude_agents / src.name))
             pairs.append((src, github_agents / f"{src.stem}.agent.md"))
 
@@ -102,7 +151,8 @@ def sync(
     if check_only:
         out_of_sync: list[str] = []
         for src, dst in pairs:
-            if not dst.is_file() or dst.read_bytes() != src.read_bytes():
+            expected_bytes = render_target_bytes(src, dst)
+            if not dst.is_file() or dst.read_bytes() != expected_bytes:
                 out_of_sync.append(f"{dst.relative_to(root)} != {src.relative_to(root)}")
         for orphan_path, _ in orphans:
             out_of_sync.append(f"ORPHAN: {orphan_path.relative_to(root)}")
@@ -115,11 +165,15 @@ def sync(
         print(f"OK: {len(pairs)} runtime file mappings are in sync.")
         return 0
 
-    # Pre-flight lock check before touching any files
     if not allow_reviewer:
         locked_targets: list[str] = []
         for src, dst in pairs:
-            if is_locked_reviewer(dst) and dst.is_file() and dst.read_bytes() != src.read_bytes():
+            expected_bytes = render_target_bytes(src, dst)
+            if (
+                is_locked_reviewer(dst)
+                and dst.is_file()
+                and dst.read_bytes() != expected_bytes
+            ):
                 locked_targets.append(f"OVERWRITE: {dst.relative_to(root)}")
         for orphan_path, _ in orphans:
             if is_locked_reviewer(orphan_path):
@@ -135,11 +189,11 @@ def sync(
             return 1
 
     for src, dst in pairs:
-        src_bytes = src.read_bytes()
-        if dst.is_file() and dst.read_bytes() == src_bytes:
+        expected_bytes = render_target_bytes(src, dst)
+        if dst.is_file() and dst.read_bytes() == expected_bytes:
             continue
         dst.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(src, dst)
+        dst.write_bytes(expected_bytes)
         print(f"Synced {src.relative_to(root)} -> {dst.relative_to(root)}")
 
     for orphan_path, base in orphans:

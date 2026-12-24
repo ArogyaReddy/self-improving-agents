@@ -145,6 +145,45 @@ class SyncRuntimesTests(unittest.TestCase):
             self.assertEqual(allowed_del.returncode, 0, allowed_del.stderr)
             self.assertFalse((repo / ".claude" / "agents" / "axon-reviewer.md").exists())
 
+    def test_renders_per_runtime_readonly_frontmatter_for_agents(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            (repo / "kit" / "agents").mkdir(parents=True)
+            canonical = (
+                "---\n"
+                "name: axon-reviewer\n"
+                "description: Read-only acceptance reviewer.\n"
+                "claude_tools: Read, Grep, Glob\n"
+                "claude_disallowed_tools: Edit, Write, Bash\n"
+                "copilot_tools: [read, search]\n"
+                "---\n"
+                "You are a read-only reviewer.\n"
+            )
+            (repo / "kit" / "agents" / "axon-reviewer.md").write_text(canonical, encoding="utf-8")
+
+            res = run_sync(repo, "--allow-reviewer")
+            self.assertEqual(res.returncode, 0, res.stderr)
+
+            claude_out = (repo / ".claude" / "agents" / "axon-reviewer.md").read_text(
+                encoding="utf-8"
+            )
+            copilot_out = (repo / ".github" / "agents" / "axon-reviewer.agent.md").read_text(
+                encoding="utf-8"
+            )
+
+            self.assertIn("tools: Read, Grep, Glob", claude_out)
+            self.assertIn("disallowedTools: Edit, Write, Bash", claude_out)
+            self.assertNotIn("copilot_tools:", claude_out)
+
+            self.assertIn("tools: [read, search]", copilot_out)
+            self.assertIn("strict-tools-list: true", copilot_out)
+            self.assertNotIn("claude_tools:", copilot_out)
+            self.assertNotIn("edit", copilot_out.split("---")[1])
+            self.assertNotIn("shell", copilot_out.split("---")[1])
+
+            # --check must agree with the rendered per-runtime files
+            self.assertEqual(run_sync(repo, "--check").returncode, 0)
+
 
 if __name__ == "__main__":
     unittest.main()
