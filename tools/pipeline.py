@@ -1,0 +1,686 @@
+#!/usr/bin/env python3
+"""Main zero-token pipeline orchestrator (`tools/pipeline.py`) driven by `/pipeline`."""
+
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import hashlib
+import json
+import shutil
+import tempfile
+import uuid
+from pathlib import Path
+from typing import Any
+
+from tools.runtimes import (
+    DEFAULT_CLAUDE_MODEL,
+    DEFAULT_COPILOT_MODEL,
+    AgentCallResult,
+    ClaudeAdapter,
+    CopilotAdapter,
+    RuntimeStoppedError,
+)
+from tools.schemas import (
+    ANALYZER_SCHEMA,
+    CHECKER_SCHEMA,
+    PLANNER_SCHEMA,
+    validate_analyzer_output,
+    validate_checker_output,
+    validate_task_plan,
+)
+from tools.workspace_checks import (
+    create_temp_practice_git_repo,
+    deliver_diff_to_branch,
+    ensure_practice_repo_clean,
+    export_practice_repo_at_commit,
+    get_head_commit,
+    materialize_throwaway_copy,
+    run_script_checks,
+)
+
+ROOT = Path(__file__).resolve().parents[1]
+MAX_FIX_TRIES = 3
+
+
+def sha256_bytes(content: bytes) -> str:
+    return hashlib.sha256(content).hexdigest()
+
+
+def generate_run_id() -> str:
+    stamp = dt.datetime.now(dt.UTC).strftime("%Y%m%d-%H%M%S")
+    return f"{stamp}-{uuid.uuid4().hex[:6]}"
+
+
+def save_run_state(run_dir: Path, state: dict[str, Any]) -> None:
+    run_dir.mkdir(parents=True, exist_ok=True)
+    (run_dir / "state.json").write_text(
+        json.dumps(state, indent=2, sort_keys=False) + "\n",
+        encoding="utf-8",
+    )
+    if "findings" in state:
+        (run_dir / "findings.json").write_text(
+            json.dumps(state["findings"], indent=2) + "\n",
+            encoding="utf-8",
+        )
+
+
+def format_plan_markdown(task_plan: dict[str, Any], analyzer: dict[str, Any] | None = None) -> str:
+    lines = [
+        f"# Task Plan: {task_plan['title']}",
+        "",
+        f"**Goal:** {task_plan['goal']}",
+        f"**UI Check Required:** `{task_plan['ui_check_required']}`",
+        "",
+        "## Acceptance Criteria",
+        *[f"- {c}" for c in task_plan["acceptance_criteria"]],
+        "",
+        "## Allowed Scope Paths",
+        *[f"- `{p}`" for p in task_plan["scope_paths"]],
+        "",
+        "## Expected Existing Test Changes",
+    ]
+    if task_plan.get("expected_test_changes"):
+        for item in task_plan["expected_test_changes"]:
+            lines.append(f"- `{item['test_name']}`: {item['reason']}")
+    else:
+        lines.append("- *(none)*")
+
+    lines.extend(["", "## Assumptions"])
+    if task_plan.get("assumptions"):
+        for a in task_plan["assumptions"]:
+            lines.append(f"- **[{a['status']}]** {a['statement']} *(verify: {a['verification']})*")
+    else:
+        lines.append("- *(none)*")
+
+    lines.extend(["", "## Implementation Steps"])
+    for idx, step in enumerate(task_plan["plan_steps"], start=1):
+        lines.append(f"{idx}. {step}")
+
+    if analyzer:
+        lines.extend(["", "## Analyzer Verdict", f"- **Approved:** `{analyzer['approved']}`"])
+        for b in analyzer.get("blockers", []):
+            lines.append(f"- **Blocker:** {b}")
+        for n in analyzer.get("notes", []):
+            lines.append(f"- **Note:** {n}")
+
+    return "\n".join(lines) + "\n"
+
+
+def _record_call(state: dict[str, Any], res: AgentCallResult, max_task_usd: float) -> None:
+    state["calls"].append(
+        {
+            "role": res.role,
+            "session_id": res.session_id,
+            "resume": res.resume,
+            "cost_usd": round(res.cost_usd, 6),
+            "credits": round(res.credits, 4),
+            "input_tokens": res.input_tokens,
+            "output_tokens": res.output_tokens,
+        }
+    )
+    state["total_cost_usd"] = round(float(state["total_cost_usd"]) + res.cost_usd, 6)
+    state["total_credits"] = round(float(state["total_credits"]) + res.credits, 4)
+    state["input_tokens"] = int(state["input_tokens"]) + res.input_tokens
+    state["output_tokens"] = int(state["output_tokens"]) + res.output_tokens
+    if max_task_usd > 0 and state["total_cost_usd"] > max_task_usd:
+        raise RuntimeStoppedError(
+            f"task_budget_exceeded: ${state['total_cost_usd']:.2f} > ${max_task_usd:.2f}"
+        )
+
+
+def _finalize_stopped(
+    repo_root: Path,
+    run_dir: Path,
+    state: dict[str, Any],
+    reason: str,
+    add_script_finding: bool = False,
+) -> dict[str, Any]:
+    state["status"] = "STOPPED"
+    state["stop_reason"] = reason
+    if add_script_finding and not state["findings"]:
+        state["findings"].append(
+            {
+                "kind": "script-failure",
+                "message": reason,
+                "location": "pipeline",
+                "source": "pipeline",
+            }
+        )
+    save_run_state(run_dir, state)
+    _notify_improvement_trigger(repo_root, run_dir, state)
+    return state
+
+
+def _notify_improvement_trigger(
+    repo_root: Path,
+    run_dir: Path,
+    state: dict[str, Any],
+) -> None:
+    """Check whether 3 tasks hit the same issue kind on the current playbook hash."""
+    try:
+        from tools.improve import evaluate_trigger_status
+
+        trig = evaluate_trigger_status(repo_root, state["playbook_hash"])
+        state["improvement_trigger"] = trig
+        save_run_state(run_dir, state)
+    except ImportError:
+        return
+
+
+def run_pipeline_start(
+    repo_root: Path,
+    adapter: Any,
+    goal: str | None = None,
+    quick: bool = False,
+    task_file: Path | None = None,
+    playbook_path: Path | None = None,
+    auto_approve: bool = False,
+    max_task_usd: float = 5.0,
+) -> dict[str, Any]:
+    """Start a planned or `--quick` pipeline run."""
+    repo_root = repo_root.resolve()
+    ensure_practice_repo_clean(repo_root)
+    base_commit = get_head_commit(repo_root)
+
+    pb_path = (
+        playbook_path or (repo_root / "kit" / "skills" / "developer-playbook" / "SKILL.md")
+    ).resolve()
+    pb_bytes = pb_path.read_bytes()
+    pb_hash = sha256_bytes(pb_bytes)
+
+    run_id = generate_run_id()
+    run_dir = repo_root / "results" / "developer" / run_id
+    run_dir.mkdir(parents=True, exist_ok=True)
+
+    state: dict[str, Any] = {
+        "run_id": run_id,
+        "status": "STARTING",
+        "mode": "quick" if quick else "planned",
+        "runtime": adapter.runtime_name,
+        "cli_version": adapter.get_cli_version(),
+        "model": adapter.model,
+        "playbook_path": str(pb_path.relative_to(repo_root))
+        if pb_path.is_relative_to(repo_root)
+        else str(pb_path),
+        "playbook_hash": pb_hash,
+        "base_commit": base_commit,
+        "tries": 0,
+        "total_cost_usd": 0.0,
+        "total_credits": 0.0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "calls": [],
+        "findings": [],
+        "modified_existing_tests": [],
+        "branch": None,
+        "stop_reason": None,
+    }
+
+    if quick:
+        if task_file is None:
+            raise ValueError("--quick requires --task <task.json>")
+        task_plan = validate_task_plan(json.loads(task_file.read_text(encoding="utf-8")))
+        (run_dir / "task.json").write_text(
+            json.dumps(task_plan, indent=2) + "\n", encoding="utf-8"
+        )
+        (run_dir / "plan.md").write_text(format_plan_markdown(task_plan), encoding="utf-8")
+        save_run_state(run_dir, state)
+        return _execute_build_phase(
+            repo_root=repo_root,
+            run_dir=run_dir,
+            state=state,
+            task_plan=task_plan,
+            adapter=adapter,
+            playbook_text=pb_bytes.decode("utf-8"),
+            max_task_usd=max_task_usd,
+        )
+
+    if not goal and task_file is None:
+        raise ValueError("Planned run requires --goal '<request>' or --task <draft.json>")
+
+    user_request = (
+        goal
+        if goal
+        else json.loads(task_file.read_text(encoding="utf-8")).get("goal", "")  # type: ignore[union-attr]
+    )
+    state["goal"] = user_request
+
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_root = Path(tmp)
+        plan_work = tmp_root / "plan_work"
+        an_work = tmp_root / "analyzer_work"
+        meta_dir = tmp_root / "meta"
+        create_temp_practice_git_repo(repo_root / "practice-repo", plan_work)
+        create_temp_practice_git_repo(repo_root / "practice-repo", an_work)
+
+        planner_sid = str(uuid.uuid4())
+        analyzer_sid = str(uuid.uuid4())
+        try:
+            planner_prompt = (
+                "Inspect the Mini-ROLL codebase in the current working directory and produce a "
+                "complete task specification and implementation plan for this request:\n\n"
+                f"{user_request}\n\n"
+                "Include tests/test_mini_roll.py (or a new file under tests/) in scope_paths "
+                "so the Developer writes direct tests."
+            )
+            p_res = adapter.run_role(
+                role="planner",
+                prompt=planner_prompt,
+                work_dir=plan_work,
+                session_meta_dir=meta_dir / "planner",
+                session_id=planner_sid,
+                resume=False,
+                json_schema=PLANNER_SCHEMA,
+                validator=validate_task_plan,
+                extra_deny_paths=[an_work],
+            )
+            _record_call(state, p_res, max_task_usd)
+            assert p_res.structured is not None
+            task_plan = p_res.structured
+
+            an_prompt = (
+                "Check this task specification and plan against the Mini-ROLL workspace. "
+                "Flag ONLY genuine blockers:\n\n"
+                f"{json.dumps(task_plan, indent=2)}"
+            )
+            a_res = adapter.run_role(
+                role="analyzer",
+                prompt=an_prompt,
+                work_dir=an_work,
+                session_meta_dir=meta_dir / "analyzer",
+                session_id=analyzer_sid,
+                resume=False,
+                json_schema=ANALYZER_SCHEMA,
+                validator=validate_analyzer_output,
+                extra_deny_paths=[plan_work],
+            )
+            _record_call(state, a_res, max_task_usd)
+            assert a_res.structured is not None
+            analyzer_out = a_res.structured
+
+            # At most ONE blocker fix round (section 3.2)
+            if analyzer_out["blockers"]:
+                fix_prompt = (
+                    "The Analyzer found these blockers in your plan. Fix every blocker and return "
+                    "the updated full task specification and plan:\n\n"
+                    + "\n".join(f"- {b}" for b in analyzer_out["blockers"])
+                )
+                p_fix = adapter.run_role(
+                    role="planner",
+                    prompt=fix_prompt,
+                    work_dir=plan_work,
+                    session_meta_dir=meta_dir / "planner",
+                    session_id=planner_sid,
+                    resume=True,
+                    json_schema=PLANNER_SCHEMA,
+                    validator=validate_task_plan,
+                    extra_deny_paths=[an_work],
+                )
+                _record_call(state, p_fix, max_task_usd)
+                assert p_fix.structured is not None
+                task_plan = p_fix.structured
+
+                recheck_prompt = (
+                    "Re-check ONLY whether your previous blockers are resolved in this updated "
+                    f"plan:\n\n{json.dumps(task_plan, indent=2)}"
+                )
+                a_fix = adapter.run_role(
+                    role="analyzer",
+                    prompt=recheck_prompt,
+                    work_dir=an_work,
+                    session_meta_dir=meta_dir / "analyzer",
+                    session_id=analyzer_sid,
+                    resume=True,
+                    json_schema=ANALYZER_SCHEMA,
+                    validator=validate_analyzer_output,
+                    extra_deny_paths=[plan_work],
+                )
+                _record_call(state, a_fix, max_task_usd)
+                assert a_fix.structured is not None
+                analyzer_out = a_fix.structured
+        except RuntimeStoppedError as exc:
+            return _finalize_stopped(
+                repo_root, run_dir, state, str(exc), add_script_finding=True
+            )
+        finally:
+            adapter.cleanup_session_transcript(plan_work)
+            adapter.cleanup_session_transcript(an_work)
+
+    (run_dir / "task.json").write_text(json.dumps(task_plan, indent=2) + "\n", encoding="utf-8")
+    (run_dir / "plan.md").write_text(
+        format_plan_markdown(task_plan, analyzer_out), encoding="utf-8"
+    )
+    state["analyzer"] = analyzer_out
+
+    if not auto_approve:
+        state["status"] = "WAITING_FOR_GO"
+        save_run_state(run_dir, state)
+        return state
+
+    return _execute_build_phase(
+        repo_root=repo_root,
+        run_dir=run_dir,
+        state=state,
+        task_plan=task_plan,
+        adapter=adapter,
+        playbook_text=pb_bytes.decode("utf-8"),
+        max_task_usd=max_task_usd,
+    )
+
+
+def run_pipeline_continue(
+    repo_root: Path,
+    adapter: Any,
+    run_id: str,
+    decision_yes: bool,
+    max_task_usd: float = 5.0,
+) -> dict[str, Any]:
+    """Resume a paused pipeline run after a Manager `--yes` or `--no` decision."""
+    repo_root = repo_root.resolve()
+    run_dir = repo_root / "results" / "developer" / run_id
+    state_file = run_dir / "state.json"
+    if not state_file.is_file():
+        raise FileNotFoundError(f"Unknown run_id '{run_id}' (missing {state_file})")
+
+    state = json.loads(state_file.read_text(encoding="utf-8"))
+    status = state.get("status")
+
+    if status == "WAITING_FOR_GO":
+        if not decision_yes:
+            return _finalize_stopped(repo_root, run_dir, state, "manager_no_go")
+        task_plan = validate_task_plan(
+            json.loads((run_dir / "task.json").read_text(encoding="utf-8"))
+        )
+        pb_path = repo_root / state["playbook_path"]
+        pb_text = pb_path.read_text(encoding="utf-8")
+        return _execute_build_phase(
+            repo_root=repo_root,
+            run_dir=run_dir,
+            state=state,
+            task_plan=task_plan,
+            adapter=adapter,
+            playbook_text=pb_text,
+            max_task_usd=max_task_usd,
+        )
+
+    if status in {"WAITING_FOR_LOCK", "WAITING_FOR_APPROVAL"}:
+        from tools.improve import resume_improvement_checkpoint
+
+        return resume_improvement_checkpoint(
+            repo_root=repo_root,
+            adapter=adapter,
+            run_dir=run_dir,
+            state=state,
+            decision_yes=decision_yes,
+        )
+
+    raise RuntimeError(f"Run {run_id} is in status '{status}' and is not awaiting --continue.")
+
+
+def _execute_build_phase(
+    repo_root: Path,
+    run_dir: Path,
+    state: dict[str, Any],
+    task_plan: dict[str, Any],
+    adapter: Any,
+    playbook_text: str,
+    max_task_usd: float,
+) -> dict[str, Any]:
+    state["status"] = "RUNNING"
+    save_run_state(run_dir, state)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_root = Path(tmp)
+        base_practice = tmp_root / "base_practice"
+        export_practice_repo_at_commit(repo_root, state["base_commit"], base_practice)
+
+        dev_work = tmp_root / "dev_work"
+        create_temp_practice_git_repo(base_practice, dev_work)
+        meta_dir = tmp_root / "meta"
+        dev_sid = str(uuid.uuid4())
+
+        feedback_Issues: list[dict[str, str]] = []
+        last_diff = ""
+
+        try:
+            for attempt in range(1, MAX_FIX_TRIES + 1):
+                state["tries"] = attempt
+                is_resume = attempt > 1
+                if not is_resume:
+                    dev_prompt = (
+                        "Implement the following approved task specification and plan in the "
+                        "current Mini-ROLL workspace. Stay strictly within scope_paths and run "
+                        "pytest and ruff check . before finishing:\n\n"
+                        f"{json.dumps(task_plan, indent=2)}"
+                    )
+                else:
+                    dev_prompt = (
+                        f"Fix attempt {attempt}/{MAX_FIX_TRIES}. Resolve every reported issue "
+                        "below, stay strictly within scope_paths, and re-run pytest and ruff:\n\n"
+                        f"{json.dumps(feedback_Issues, indent=2)}"
+                    )
+
+                d_res = adapter.run_role(
+                    role="developer",
+                    prompt=dev_prompt,
+                    work_dir=dev_work,
+                    session_meta_dir=meta_dir / "developer",
+                    session_id=dev_sid,
+                    resume=is_resume,
+                    playbook_text=playbook_text,
+                )
+                _record_call(state, d_res, max_task_usd)
+
+                # 1. Zero-token script checks (tests, base tests, ruff, scope)
+                check = run_script_checks(
+                    temp_repo=dev_work,
+                    base_practice_dir=base_practice,
+                    scope_paths=task_plan["scope_paths"],
+                    expected_test_changes=task_plan.get("expected_test_changes", []),
+                )
+                last_diff = check.diff_text
+                state["modified_existing_tests"] = check.modified_existing_tests
+                (run_dir / "diff.patch").write_text(last_diff, encoding="utf-8")
+
+                if not check.passed:
+                    for iss in check.issues:
+                        state["findings"].append({**iss, "try": attempt, "source": "script"})
+                    feedback_Issues = check.issues
+                    save_run_state(run_dir, state)
+                    continue
+
+                # 2. Reviewer on a fresh throwaway copy (cannot touch dev_work)
+                rev_work = tmp_root / f"rev_work_{attempt}"
+                materialize_throwaway_copy(base_practice, last_diff, rev_work)
+                rev_prompt = (
+                    "Review the workspace changes against this task specification and diff. "
+                    "Return passed=true with issues=[] only if every criterion is satisfied:\n\n"
+                    f"## Task Specification\n{json.dumps(task_plan, indent=2)}\n\n"
+                    f"## Unified Diff\n```diff\n{last_diff[:16000]}\n```"
+                )
+                try:
+                    r_res = adapter.run_role(
+                        role="reviewer",
+                        prompt=rev_prompt,
+                        work_dir=rev_work,
+                        session_meta_dir=meta_dir / f"reviewer_{attempt}",
+                        resume=False,
+                        json_schema=CHECKER_SCHEMA,
+                        validator=validate_checker_output,
+                        extra_deny_paths=[dev_work],
+                    )
+                finally:
+                    adapter.cleanup_session_transcript(rev_work)
+                    shutil.rmtree(rev_work, ignore_errors=True)
+
+                _record_call(state, r_res, max_task_usd)
+                assert r_res.structured is not None
+                if not r_res.structured["passed"]:
+                    rev_issues = r_res.structured["issues"]
+                    for iss in rev_issues:
+                        state["findings"].append({**iss, "try": attempt, "source": "reviewer"})
+                    feedback_Issues = rev_issues
+                    save_run_state(run_dir, state)
+                    continue
+
+                # 3. Tester on a fresh throwaway copy (starts real server + HTTP/Playwright checks)
+                test_work = tmp_root / f"test_work_{attempt}"
+                materialize_throwaway_copy(base_practice, last_diff, test_work)
+                tester_prompt = (
+                    "Exercise the running Mini-ROLL application in this throwaway workspace as a "
+                    "real user against every acceptance criterion (start "
+                    "`python -m mini_roll.server --port <ephemeral>` in background, test via HTTP "
+                    "and Playwright Chrome with `--no-sandbox` when ui_check_required is true, "
+                    "then stop the server). Do NOT edit any workspace files:\n\n"
+                    f"{json.dumps(task_plan, indent=2)}"
+                )
+                try:
+                    t_res = adapter.run_role(
+                        role="tester",
+                        prompt=tester_prompt,
+                        work_dir=test_work,
+                        session_meta_dir=meta_dir / f"tester_{attempt}",
+                        resume=False,
+                        json_schema=CHECKER_SCHEMA,
+                        validator=validate_checker_output,
+                        extra_deny_paths=[dev_work],
+                    )
+                finally:
+                    adapter.cleanup_session_transcript(test_work)
+                    shutil.rmtree(test_work, ignore_errors=True)
+
+                _record_call(state, t_res, max_task_usd)
+                assert t_res.structured is not None
+                if not t_res.structured["passed"]:
+                    t_issues = t_res.structured["issues"]
+                    for iss in t_issues:
+                        state["findings"].append({**iss, "try": attempt, "source": "tester"})
+                    feedback_Issues = t_issues
+                    save_run_state(run_dir, state)
+                    continue
+
+                # All checks, Reviewer, and Tester passed! Deliver diff to task/<run_id> branch.
+                branch_name = f"task/{state['run_id']}"
+                deliver_diff_to_branch(
+                    repo_root=repo_root,
+                    base_commit=state["base_commit"],
+                    branch_name=branch_name,
+                    diff_text=last_diff,
+                    task_title=task_plan["title"],
+                )
+                state["status"] = "DONE"
+                state["branch"] = branch_name
+                save_run_state(run_dir, state)
+                _notify_improvement_trigger(repo_root, run_dir, state)
+                return state
+
+            return _finalize_stopped(
+                repo_root,
+                run_dir,
+                state,
+                f"max_fix_tries_exhausted ({MAX_FIX_TRIES})",
+            )
+        except RuntimeStoppedError as exc:
+            return _finalize_stopped(
+                repo_root, run_dir, state, str(exc), add_script_finding=True
+            )
+        finally:
+            adapter.cleanup_session_transcript(dev_work)
+
+
+def build_adapter(runtime: str, model: str | None, session_budget_usd: float) -> Any:
+    if runtime == "claude":
+        return ClaudeAdapter(
+            project_root=ROOT,
+            model=model or DEFAULT_CLAUDE_MODEL,
+            budget_usd=session_budget_usd,
+        )
+    if runtime == "copilot":
+        return CopilotAdapter(
+            project_root=ROOT,
+            model=model or DEFAULT_COPILOT_MODEL,
+            max_credits=30,
+        )
+    raise ValueError(f"Unsupported runtime: {runtime}")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description="Run or continue the Self-Improving Agent Pipeline."
+    )
+    parser.add_argument("--runtime", choices=["claude", "copilot"], default="claude")
+    parser.add_argument("--model", default=None, help="Pinned model ID override.")
+    parser.add_argument("--quick", action="store_true", help="Skip Planner and Analyzer.")
+    parser.add_argument("--goal", default=None, help="Task goal text for planned mode.")
+    parser.add_argument("--task", type=Path, default=None, help="Path to task JSON file.")
+    parser.add_argument(
+        "--continue", dest="continue_run_id", default=None, help="Run ID to resume."
+    )
+    decision = parser.add_mutually_exclusive_group()
+    decision.add_argument("--yes", action="store_true", help="Approve Manager checkpoint.")
+    decision.add_argument("--no", action="store_true", help="Reject/stop at Manager checkpoint.")
+    parser.add_argument(
+        "--auto-approve",
+        action="store_true",
+        help="Automatically approve GO checkpoint (for non-interactive rehearsals/tests).",
+    )
+    parser.add_argument("--session-budget-usd", type=float, default=0.80)
+    parser.add_argument("--max-task-usd", type=float, default=5.00)
+    args = parser.parse_args()
+
+    if args.continue_run_id:
+        if not args.yes and not args.no:
+            parser.error("--continue requires either --yes or --no")
+        saved = json.loads(
+            (ROOT / "results" / "developer" / args.continue_run_id / "state.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        adapter = build_adapter(
+            args.runtime if "--runtime" in " ".join(os.sys.argv) else saved["runtime"],
+            args.model or saved["model"],
+            args.session_budget_usd,
+        )
+        result = run_pipeline_continue(
+            repo_root=ROOT,
+            adapter=adapter,
+            run_id=args.continue_run_id,
+            decision_yes=args.yes,
+            max_task_usd=args.max_task_usd,
+        )
+    else:
+        adapter = build_adapter(args.runtime, args.model, args.session_budget_usd)
+        result = run_pipeline_start(
+            repo_root=ROOT,
+            adapter=adapter,
+            goal=args.goal,
+            quick=args.quick,
+            task_file=args.task,
+            auto_approve=args.auto_approve,
+            max_task_usd=args.max_task_usd,
+        )
+
+    run_id = result["run_id"]
+    run_dir = ROOT / "results" / "developer" / run_id
+    print(f"Run ID:  {run_id}")
+    print(f"Status:  {result['status']}")
+    print(f"Runtime: {result['runtime']} ({result['model']})")
+    print(f"Cost:    ${result['total_cost_usd']:.4f} | Calls: {len(result['calls'])}")
+    if result["status"] == "WAITING_FOR_GO":
+        print(f"Plan:    {run_dir / 'plan.md'}")
+        print(f"Task:    {run_dir / 'task.json'}")
+        print(f"Next:    python3 tools/pipeline.py --continue {run_id} --yes   (or --no)")
+    elif result["status"] == "DONE":
+        print(f"Branch:  {result['branch']} (ready for `git merge {result['branch']}`)")
+        if result.get("modified_existing_tests"):
+            print(f"Notice:  Modified existing test files: {result['modified_existing_tests']}")
+    elif result["status"] == "STOPPED":
+        print(f"Reason:  {result.get('stop_reason')}")
+    return 0 if result["status"] != "STOPPED" else 1
+
+
+if __name__ == "__main__":
+    import os
+
+    raise SystemExit(main())
