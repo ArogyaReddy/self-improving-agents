@@ -11,6 +11,7 @@ import re
 import shutil
 import sys
 import tempfile
+import time
 import uuid
 from pathlib import Path
 from typing import Any
@@ -155,6 +156,11 @@ def format_plan_markdown(task_plan: dict[str, Any], analyzer: dict[str, Any] | N
     return "\n".join(lines) + "\n"
 
 
+def _progress(step: str) -> None:
+    """Say what is starting: an agent session can run for minutes without any output."""
+    print(f"[{time.strftime('%H:%M:%S')}] {step}", file=sys.stderr, flush=True)
+
+
 def _record_call(
     run_dir: Path, state: dict[str, Any], res: AgentCallResult, max_task_usd: float
 ) -> None:
@@ -177,6 +183,7 @@ def _record_call(
     state["total_credits"] = round(float(state["total_credits"]) + res.credits, 4)
     state["input_tokens"] = int(state["input_tokens"]) + res.input_tokens
     state["output_tokens"] = int(state["output_tokens"]) + res.output_tokens
+    save_run_state(run_dir, state)  # the cost is spent even if the run stops here
     if max_task_usd > 0 and state["total_cost_usd"] > max_task_usd:
         raise RuntimeStoppedError(
             f"task_budget_exceeded: ${state['total_cost_usd']:.2f} > ${max_task_usd:.2f}"
@@ -353,6 +360,7 @@ def run_pipeline_start(
         planner_sid = str(uuid.uuid4())
         analyzer_sid = str(uuid.uuid4())
         try:
+            _progress("planner started")
             p_res = adapter.run_role(
                 role="planner",
                 prompt=planner_prompt(user_request, target),
@@ -373,6 +381,7 @@ def run_pipeline_start(
                 "Flag ONLY genuine blockers:\n\n"
                 f"{json.dumps(task_plan, indent=2)}"
             )
+            _progress("analyzer started")
             a_res = adapter.run_role(
                 role="analyzer",
                 prompt=an_prompt,
@@ -395,6 +404,7 @@ def run_pipeline_start(
                     "the updated full task specification and plan:\n\n"
                     + "\n".join(f"- {b}" for b in analyzer_out["blockers"])
                 )
+                _progress("planner started")
                 p_fix = adapter.run_role(
                     role="planner",
                     prompt=fix_prompt,
@@ -414,6 +424,7 @@ def run_pipeline_start(
                     "Re-check ONLY whether your previous blockers are resolved in this updated "
                     f"plan:\n\n{json.dumps(task_plan, indent=2)}"
                 )
+                _progress("analyzer started")
                 a_fix = adapter.run_role(
                     role="analyzer",
                     prompt=recheck_prompt,
@@ -485,15 +496,22 @@ def run_pipeline_continue(
         )
         pb_path = repo_root / state["playbook_path"]
         pb_text = pb_path.read_text(encoding="utf-8")
-        return _execute_build_phase(
-            repo_root=repo_root,
-            run_dir=run_dir,
-            state=state,
-            task_plan=task_plan,
-            adapter=adapter,
-            playbook_text=pb_text,
-            max_task_usd=max_task_usd,
-        )
+        try:
+            return _execute_build_phase(
+                repo_root=repo_root,
+                run_dir=run_dir,
+                state=state,
+                task_plan=task_plan,
+                adapter=adapter,
+                playbook_text=pb_text,
+                max_task_usd=max_task_usd,
+            )
+        except KeyboardInterrupt:
+            # Put the run back at the GO checkpoint so the same command can be repeated.
+            state.update(status="WAITING_FOR_GO", tries=0, findings=[])
+            save_run_state(run_dir, state)
+            _progress(f"interrupted: run --continue {run_id} --yes again to restart the build")
+            raise
 
     if status in {"WAITING_FOR_LOCK", "WAITING_FOR_APPROVAL"}:
         from tools.improve import resume_improvement_checkpoint
@@ -559,6 +577,7 @@ def _execute_build_phase(
                         f"{json.dumps(feedback_Issues, indent=2)}"
                     )
 
+                _progress("developer started")
                 d_res = adapter.run_role(
                     role="developer",
                     prompt=dev_prompt,
@@ -572,6 +591,7 @@ def _execute_build_phase(
                 _record_call(run_dir, state, d_res, max_task_usd)
 
                 # 1. Zero-token script checks (tests, base tests, ruff, scope)
+                _progress("checks started (tests, lint, scope)")
                 check = run_script_checks(
                     temp_repo=dev_work,
                     base_practice_dir=base_practice,
@@ -598,6 +618,7 @@ def _execute_build_phase(
                 rev_work = tmp_root / f"rev_work_{attempt}"
                 materialize_throwaway_copy(base_practice, last_diff, rev_work)
                 try:
+                    _progress("reviewer started")
                     r_res = adapter.run_role(
                         role="reviewer",
                         prompt=reviewer_prompt(task_plan, last_diff),
@@ -628,6 +649,7 @@ def _execute_build_phase(
                     test_work = tmp_root / f"test_work_{attempt}"
                     materialize_throwaway_copy(base_practice, last_diff, test_work)
                     try:
+                        _progress("tester started")
                         t_res = adapter.run_role(
                             role="tester",
                             prompt=tester_prompt(task_plan, target),
