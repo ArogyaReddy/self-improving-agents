@@ -58,6 +58,14 @@ def test_knowledge_and_unknown_topic_guardrail() -> None:
     assert unknown["events"][-1]["type"] == "knowledge.unmatched"
 
 
+def test_sick_leave_knowledge_topic() -> None:
+    app = MiniRollApp()
+    resp = app.handle_message("conv-1", "How many days of sick leave do I get?")
+    assert resp["reply"] == "Employees accrue 10 days of paid sick leave per year."
+    assert resp["events"][-1]["type"] == "knowledge.answered"
+    assert resp["events"][-1]["detail"] == {"topic": "sick leave"}
+
+
 def test_http_server_chat_and_ui_page() -> None:
     server = create_server("127.0.0.1", 0)
     port = server.server_address[1]
