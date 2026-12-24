@@ -20,7 +20,9 @@ re-argue them:
    GraphQL, CloudWatch, OpenAPI-defined actions, conversation-event services, Arize, and local LLM
    models. This is wider than Mini-ROLL's synthetic Python-only app (doc 04 section 1).
 3. **Where it lives.** `axon-pipeline` is a Claude Code plugin inside a separate axon marketplace
-   repository, alongside existing `plan`, `tdd`, `verify`, `reviewer` and `verifier` plugins.
+   repo, beside `axon-core` (skills `plan-feature`, `understand`, `tdd`, `verify`; agents
+   `reviewer`, `verifier`), `axon-guard` (hooks and the `axon-verify` command), `axon-qa`,
+   `axon-learn`, `axon-adp` and `axon-observe`.
 4. **Per-project check config.** Each target repository carries a `.axon/config.json` holding its
    verify commands (lint, test, build — the per-project equivalent of this repo's hardcoded
    `PYTEST_CMD`/`RUFF_BIN`).
@@ -127,9 +129,10 @@ What is *not* language-independent is `PYTEST_CMD`/`RUFF_BIN` in `tools/workspac
 these are Python-specific binaries invoked unconditionally. Per decision 4 (section 1), these
 must become commands read from the target repo's `.axon/config.json` verify commands (e.g. a
 `test` command and a `lint` command, run the same way `run_confined` already runs `PYTEST_CMD`
-today). A TypeScript repository has no `ruff` or `pytest` to fall back to, so the runner must not
-assume any language-specific default when a project's config omits a command — an omitted check
-is simply not run, rather than silently substituted with a Python tool.
+today). A TypeScript repository has no `ruff` or `pytest` to fall back to. axon already defines this
+contract and the runner should match it: `axon-verify` (in `axon-guard`) runs
+`verify.commands` from `.axon/config.json`, otherwise the `package.json` scripts `lint`,
+`typecheck` and `test`, and **fails** when neither exists. A run with no checks must never pass.
 
 ## 5. Offline checks without cloud credentials
 
@@ -187,14 +190,14 @@ This repo already has a locked set that no agent run — and no unattended autom
 `tools/decide.py`, and the corresponding deny rules in `.claude/settings.json`
 (`permissions.deny` and `sandbox.filesystem.denyWrite`), enforced in depth by
 `.claude/hooks/guard-checks.sh`'s `LOCKED_TOKEN_RE` reminder guard and by
-`tools/pipeline.py`'s `PROTECTED_STEMS`/`is_protected()` scope check. This is the existing
+`tools/workspace_checks.py`'s `PROTECTED_STEMS`/`is_protected()` scope check. This is the existing
 precedent for "some files are only ever changed in a session where a human is directly
 supervising, never by an unattended run."
 
 The analogous axon-pipeline files that must fall in the same category:
 
 - **`axon-pipeline`'s own Reviewer and verifier agent/skill definitions** (the plugin's equivalent
-  of `pipeline-reviewer.md` and of whatever grading logic the marketplace `verifier` plugin
+  of `pipeline-reviewer.md` and of whatever grading logic the `axon-core` `verifier` agent
   contributes) — an unattended run must not be able to loosen its own grader.
 - **Its checksum/benchmark-lock tool** (the plugin's equivalent of `tools/checksum.py` and
   `tools/decide.py`) — the tool that proves a locked past-task benchmark has not been tampered
@@ -252,9 +255,9 @@ codebase.
 
 | Phase | Builds | Done when |
 |---|---|---|
-| 1. Config contract | `.axon/config.json` schema for verify commands (decision 4); `tools/workspace_checks.py`'s `PYTEST_CMD`/`RUFF_BIN` replaced by commands read from that file | A sample target repo's config drives `run_confined` to execute its own lint/test commands with zero references to `pytest` or `ruff` left in the invocation path |
+| 1. Config contract | Read axon's `verify.commands` and `protected.paths` (decision 4); `tools/workspace_checks.py`'s `PYTEST_CMD`/`RUFF_BIN` replaced by commands read from that file | A sample target repo's config drives `run_confined` to execute its own lint/test commands with zero references to `pytest` or `ruff` left in the invocation path |
 | 2. Check-runner genericization | `EDITABLE_TOP`/`PROTECTED_STEMS`-equivalent made target-repo-relative; `RISKY_PATHS`/`WEB_SUFFIXES`/`DOCS_WANTED` in `tools/pipeline.py` and the Mini-ROLL references in `tools/prompts.py`, `developer-playbook/SKILL.md`, `pipeline-developer.md`, `pipeline-planner.md` removed | The same orchestrator runs one full task against two different target repos (one TS, one Python) with no code change between the two runs, only a different `.axon/config.json` |
-| 3. Plugin packaging | `axon-pipeline` plugin manifest and skill/hook files added to the axon marketplace repo, placed alongside `plan`/`tdd`/`verify`/`reviewer`/`verifier` (decision 3) | `axon-pipeline` installs and its `/pipeline`-equivalent skill starts inside a target repo opened in Claude Code, following the marketplace's existing plugin install path |
+| 3. Plugin packaging | `axon-pipeline` plugin manifest and skill/hook files added to the axon marketplace repo, placed beside `axon-core` and `axon-guard` (decision 3) | `axon-pipeline` installs and its `/pipeline`-equivalent skill starts inside a target repo opened in Claude Code, following the marketplace's existing plugin install path |
 | 4. Bedrock runtime support | `MODEL_AUTH_VARS`/`SECRET_NAME` allowlist fix in `tools/sandbox_profile.py`; Bedrock host added to `tools/egress_proxy.py`; `ClaudeAdapter.run_role` gains a Bedrock credential/host branch in `tools/runtimes.py` | A Developer session started in Bedrock mode on the work Mac completes one task end to end with `AWS_SECRET_ACCESS_KEY` present in its environment and the session's only outbound connection going through the Bedrock-allowlisted proxy |
 | 5. Per-project storage migration | `pipeline-runs/`, `pipeline-checks/`, `pipeline-rejected-changes/` replaced by `~/.axon/pipeline/<project>/{runs,checks,rejected-changes}/` (decision 5) | Two different target-repo runs on the same machine produce two separate, non-overlapping record trees, and deleting one project's folder does not affect the other's |
 | 6. First unattended pilot | End-to-end run of phases 1-5 together on one real, non-synthetic target repo, Manager supervising GO/merge only | One task reaches a merged branch on a real target repo with no human editing any protected file (section 7) during the run |
@@ -269,7 +272,7 @@ codebase.
   incorrectly (wrong region, wrong suffix match in `host_allowed`) either blocks legitimate
   Bedrock calls or, worse, widens the allowlist beyond the intended host.
 - **Unattended runs widening diff scope on unfamiliar code.** The scope check in
-  `tools/workspace_checks.py`/`tools/pipeline.py`'s `is_protected()` only knows about paths it is
+  `tools/workspace_checks.py`'s `is_protected()` only knows about paths it is
   told about; on a target repo it has never seen, an incomplete `EDITABLE_TOP`/protected-stem
   equivalent could let a run touch files the target repo's own maintainers would not expect an
   automated tool to change.
@@ -293,12 +296,13 @@ codebase.
 These are unresolved. They are not answered here because answering them requires information this
 workspace does not contain.
 
-- **The axon marketplace repo's actual layout**, and the existing `plan`/`tdd`/`verify`/
-  `reviewer`/`verifier` plugins' hook and skill conventions (directory structure, manifest format,
-  naming rules) that `axon-pipeline` would need to match.
-- **The exact `.axon/config.json` schema** beyond "holds verify commands" (decision 4) — field
-  names, whether it supports more than lint/test/build, how a target repo's protected-file list
-  (section 7) is expressed, if at all.
+- **How the axon marketplace repo's plugins combine.** Its layout is known: a
+  `.claude-plugin/marketplace.json` listing `plugins/<name>/` folders (`skills/`, `agents/`,
+  `bin/`, `lib/`, `hooks/hooks.json`). Open: whether `axon-guard`'s hooks apply inside pipeline
+  agent sessions, which today start with `--setting-sources ""`.
+- **What `.axon/config.json` still lacks.** axon already reads `verify.commands`,
+  `protected.paths`, `protected.allow`, `tests.patterns` and `source.extensions`. Open: how to
+  mark checks that need cloud access, and how Tester starts the app under test.
 - **The work Mac's Bedrock authentication mechanism** (static AWS keys vs. SSO/profile vs.
   assumed role) and which AWS region(s) and model IDs are in use there.
 - **Whether Copilot runtime support stays in scope.** Doc 04 section 4.1's `CopilotAdapter` is
