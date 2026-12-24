@@ -82,3 +82,19 @@ index eb2083f..635ff8a 100644
 +            detail={"pay_schedule": sched},
 +        )
 +        return f"Confirm changing pay schedule to {sched}? Reply 'yes' or 'cancel'."
+diff --git a/tests/test_mini_roll.py b/tests/test_mini_roll.py
+index 08b33a5..f5208f2 100644
+--- a/tests/test_mini_roll.py
++++ b/tests/test_mini_roll.py
+@@ -94,3 +94,11 @@ def test_http_server_chat_and_ui_page() -> None:
+     finally:
+         server.shutdown()
+         server.server_close()
++
++
++def test_pay_schedule_snapshot_refresh() -> None:
++    app = MiniRollApp()
++    app.handle_message("other", "preview payroll")
++    app.handle_message("admin", "change pay schedule to weekly")
++    app.handle_message("admin", "yes")
++    assert app.conversations["other"]["indicatives_snapshot"]["pay_schedule"] == "weekly"

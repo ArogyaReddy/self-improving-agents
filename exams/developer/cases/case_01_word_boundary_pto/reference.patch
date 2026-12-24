@@ -25,3 +25,19 @@ index eb2083f..cf4b372 100644
                  self._emit_event(
                      conversation_id,
                      "knowledge.answered",
+diff --git a/tests/test_mini_roll.py b/tests/test_mini_roll.py
+index 08b33a5..5b4c6a7 100644
+--- a/tests/test_mini_roll.py
++++ b/tests/test_mini_roll.py
+@@ -94,3 +94,11 @@ def test_http_server_chat_and_ui_page() -> None:
+     finally:
+         server.shutdown()
+         server.server_close()
++
++
++def test_pto_word_boundary() -> None:
++    app = MiniRollApp()
++    res = app.handle_message("c1", "How does PTO work?")
++    assert res["reply"] == "Full-time employees accrue 15 days of PTO per year."
++    unmatched = app.handle_message("c1", "What is the crypto bonus policy?")
++    assert unmatched["events"][-1]["type"] == "knowledge.unmatched"

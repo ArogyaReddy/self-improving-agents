@@ -40,3 +40,20 @@ index eb2083f..9914898 100644
          elif m := RATE_PATTERN.search(text):
              reply = self._stage_rate_change(
                  conversation_id,
+diff --git a/tests/test_mini_roll.py b/tests/test_mini_roll.py
+index 08b33a5..0a2ee9e 100644
+--- a/tests/test_mini_roll.py
++++ b/tests/test_mini_roll.py
+@@ -94,3 +94,12 @@ def test_http_server_chat_and_ui_page() -> None:
+     finally:
+         server.shutdown()
+         server.server_close()
++
++
++def test_lookup_employee_action() -> None:
++    app = MiniRollApp()
++    found = app.handle_message("c1", "lookup employee Maya Lin")
++    assert found["reply"] == "Maya Lin (Barista Lead, Retail) — $24.00/hr"
++    assert found["events"][-1]["action"] == "lookup_employee"
++    missing = app.handle_message("c1", "lookup employee Unknown Person")
++    assert missing["events"][-1]["type"] == "action.rejected"

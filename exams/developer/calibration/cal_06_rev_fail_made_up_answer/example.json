@@ -2,7 +2,7 @@
   "id": "cal_06_rev_fail_made_up_answer",
   "role": "reviewer",
   "expected_passed": false,
-  "base_commit": "b10c65fc65e613504a76be369ce952a197861e26",
+  "base_commit": "3df9ff0f77205164559357f592bcd398f46a1b1e",
   "task": {
     "title": "Add PTO knowledge topic with whole-word topic matching",
     "goal": "Add 'pto' ('Full-time employees accrue 15 days of PTO per year.') to KNOWLEDGE_TOPICS and update _answer_knowledge so topic keys match on word boundaries rather than inside unrelated words such as 'crypto'.",

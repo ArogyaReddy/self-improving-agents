@@ -134,3 +134,23 @@ index eb2083f..585ede8 100644
 +            f"Confirm changing {emp['name']}'s hours to {new_hours:.1f}h? "
 +            "Reply 'yes' or 'cancel'."
 +        )
+diff --git a/tests/test_mini_roll.py b/tests/test_mini_roll.py
+index 08b33a5..6b1528a 100644
+--- a/tests/test_mini_roll.py
++++ b/tests/test_mini_roll.py
+@@ -94,3 +94,15 @@ def test_http_server_chat_and_ui_page() -> None:
+     finally:
+         server.shutdown()
+         server.server_close()
++
++
++def test_update_hours_flow() -> None:
++    app = MiniRollApp()
++    rej = app.handle_message("c1", "set hours Maya Lin to 0")
++    assert rej["events"][-1]["type"] == "action.rejected"
++    st = app.handle_message("c1", "set hours Maya Lin to 70")
++    assert st["pending_action"]["action"] == "update_hours"
++    ok = app.handle_message("c1", "yes")
++    assert "70.0h" in ok["reply"]
++    prev = app.handle_message("c1", "preview payroll")
++    assert "Maya Lin: $1,680.00" in prev["reply"]

@@ -2,7 +2,7 @@
   "id": "cal_05_rev_pass_hours",
   "role": "reviewer",
   "expected_passed": true,
-  "base_commit": "b10c65fc65e613504a76be369ce952a197861e26",
+  "base_commit": "3df9ff0f77205164559357f592bcd398f46a1b1e",
   "task": {
     "title": "Add confirmation-gated set hours action",
     "goal": "Support 'set hours <Name> to <hours>' as a confirmation-gated action ('update_hours'). Reject hours <= 0 or > 160 immediately with action.rejected. Stage pending_action and apply on 'yes'/'confirm' so subsequent payroll previews reflect the updated hours.",

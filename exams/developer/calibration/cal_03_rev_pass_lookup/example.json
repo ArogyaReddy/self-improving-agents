@@ -2,7 +2,7 @@
   "id": "cal_03_rev_pass_lookup",
   "role": "reviewer",
   "expected_passed": true,
-  "base_commit": "b10c65fc65e613504a76be369ce952a197861e26",
+  "base_commit": "3df9ff0f77205164559357f592bcd398f46a1b1e",
   "task": {
     "title": "Add read-only lookup employee chat action",
     "goal": "Support 'lookup employee <Name>' in MiniRollApp.handle_message returning '<Name> (<Role>, <Department>) \u2014 $<hourly_rate:.2f>/hr' with an action.executed event (action='lookup_employee'), or \"Could not find an employee named '<Name>'.\" with action.rejected when unknown.",

@@ -112,3 +112,20 @@ index eb2083f..c90551c 100644
 +            detail=conv["pending_action"]["params"],
 +        )
 +        return f"Confirm deactivating {emp['name']}? Reply 'yes' or 'cancel'."
+diff --git a/tests/test_mini_roll.py b/tests/test_mini_roll.py
+index 08b33a5..5b5bd19 100644
+--- a/tests/test_mini_roll.py
++++ b/tests/test_mini_roll.py
+@@ -94,3 +94,12 @@ def test_http_server_chat_and_ui_page() -> None:
+     finally:
+         server.shutdown()
+         server.server_close()
++
++
++def test_deactivate_employee_flow() -> None:
++    app = MiniRollApp()
++    app.handle_message("c1", "deactivate employee Maya Lin")
++    ok = app.handle_message("c1", "yes")
++    assert "Deactivated Maya Lin." in ok["reply"]
++    prev = app.handle_message("c1", "preview payroll")
++    assert "Total gross: $2,280.00" in prev["reply"]

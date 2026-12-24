@@ -2,7 +2,7 @@
   "id": "cal_09_tester_pass_ui_badge",
   "role": "tester",
   "expected_passed": true,
-  "base_commit": "b10c65fc65e613504a76be369ce952a197861e26",
+  "base_commit": "3df9ff0f77205164559357f592bcd398f46a1b1e",
   "task": {
     "title": "Show jurisdiction badge in Mini-ROLL header",
     "goal": "Render an element with id='jurisdiction-badge' showing 'Jurisdiction: OR' in the page header.",
