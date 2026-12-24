@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime as dt
 import json
 import shutil
 import subprocess
@@ -9,8 +10,9 @@ import tempfile
 import unittest
 from pathlib import Path
 from typing import Any
+from unittest import mock
 
-from tools.pipeline import run_pipeline_continue, run_pipeline_start
+from tools.pipeline import generate_run_id, run_pipeline_continue, run_pipeline_start
 from tools.runtimes import AgentCallResult, FakeRuntimeAdapter
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -314,6 +316,22 @@ class PipelineFlowTests(unittest.TestCase):
             self.assertEqual(res["tries"], 3)
             kinds = [f["kind"] for f in res["findings"]]
             self.assertIn("broke-existing", kinds)
+
+
+class RunIdFormatTests(unittest.TestCase):
+    def test_generate_run_id_is_local_12_hour_with_am_pm(self) -> None:
+        run_id = generate_run_id()
+        self.assertRegex(run_id, r"^\d{8}-\d{6}(AM|PM)-[0-9a-f]{6}$")
+        self.assertNotIn(" ", run_id)
+        self.assertNotIn(":", run_id)
+
+    def test_generate_run_id_uses_local_time_not_utc(self) -> None:
+        fixed = dt.datetime(2026, 12, 24, 16, 16, 40)
+        with mock.patch("tools.pipeline.dt.datetime") as fake_dt:
+            fake_dt.now.return_value = fixed
+            run_id = generate_run_id()
+        fake_dt.now.assert_called_once_with()
+        self.assertTrue(run_id.startswith("20261224-041640PM-"))
 
 
 if __name__ == "__main__":

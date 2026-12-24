@@ -96,7 +96,7 @@ def sha256_bytes(content: bytes) -> str:
 
 
 def generate_run_id() -> str:
-    stamp = dt.datetime.now(dt.UTC).strftime("%Y%m%d-%H%M%S")
+    stamp = dt.datetime.now().strftime("%Y%m%d-%I%M%S%p").upper()
     return f"{stamp}-{uuid.uuid4().hex[:6]}"
 
 
@@ -267,6 +267,7 @@ def run_pipeline_start(
 
     state: dict[str, Any] = {
         "run_id": run_id,
+        "created_at_utc": dt.datetime.now(dt.UTC).isoformat(),
         "status": "STARTING",
         "mode": "quick" if quick else "planned",
         "target": target,

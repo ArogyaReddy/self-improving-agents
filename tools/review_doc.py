@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime as dt
 import json
 import re
 from pathlib import Path
@@ -17,12 +18,26 @@ def find_review_doc(repo_root: Path) -> Path | None:
     return matches[-1] if matches else None
 
 
+def _run_timestamp(state: dict, run_id: str) -> dt.datetime:
+    """Actual creation time, in UTC: the new field, or the legacy run-id prefix."""
+    created_at_utc = state.get("created_at_utc")
+    if created_at_utc:
+        return dt.datetime.fromisoformat(created_at_utc)
+    stamp = "-".join(run_id.split("-")[:2])
+    return dt.datetime.strptime(stamp, "%Y%m%d-%H%M%S").replace(tzinfo=dt.UTC)
+
+
 def _rows(repo_root: Path) -> list[str]:
-    rows = []
-    for state_file in sorted((repo_root / "pipeline-runs").glob("*/*/state.json")):
+    entries = []
+    for state_file in (repo_root / "pipeline-runs").glob("*/*/state.json"):
         state = json.loads(state_file.read_text(encoding="utf-8"))
         if "mode" not in state:
             continue
+        entries.append((state_file, state))
+    entries.sort(key=lambda e: _run_timestamp(e[1], e[1].get("run_id") or e[0].parent.name))
+
+    rows = []
+    for state_file, state in entries:
         task_file = state_file.with_name("task.json")
         text = task_file.read_text(encoding="utf-8") if task_file.is_file() else ""
         issues = sorted(set(re.findall(r"ISS-\d+", f"{text} {state.get('goal', '')}")))
