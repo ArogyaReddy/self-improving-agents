@@ -29,6 +29,7 @@
     <div>
       <h1 id="company-header">Mini-ROLL — Sunrise Roasters LLC</h1>
       <div class="badge" id="schedule-badge">Schedule: biweekly · Next pay: 2027-01-15</div>
+      <div class="badge" id="employee-count-badge"></div>
     </div>
     <button type="button" id="reset-btn" class="secondary">Reset</button>
   </header>
@@ -60,6 +61,7 @@
     const employeesList = document.getElementById('employees-list');
     const pendingBanner = document.getElementById('pending-banner');
     const resetBtn = document.getElementById('reset-btn');
+    const employeeCountBadge = document.getElementById('employee-count-badge');
 
     function renderMessages(messages) {
       chatLog.innerHTML = '';
@@ -96,6 +98,8 @@
       const data = await res.json();
       renderMessages(data.messages || []);
       renderSidebar(data.employees, data.events, data.pending_action);
+      const activeCount = (data.employees || []).filter((emp) => emp.status === 'active').length;
+      employeeCountBadge.textContent = `${activeCount} active employees`;
     }
 
     chatForm.addEventListener('submit', async (e) => {
