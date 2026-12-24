@@ -1,0 +1,42 @@
+diff --git a/mini_roll/engine.py b/mini_roll/engine.py
+index eb2083f..9914898 100644
+--- a/mini_roll/engine.py
++++ b/mini_roll/engine.py
+@@ -9,6 +9,8 @@ from typing import Any
+ from mini_roll.actions import execute_preview_payroll, execute_update_hourly_rate
+ from mini_roll.data import make_initial_state
+ 
++LOOKUP_PATTERN = re.compile(r"^lookup\s+employee\s+(?P<name>.+)$", re.IGNORECASE)
++
+ RATE_PATTERN = re.compile(
+     r"set\s+rate\s+(?P<name>[a-zA-Z][a-zA-Z\s.'-]+?)\s+to\s+\$?(?P<rate>-?\d+(?:\.\d+)?)\b",
+     re.IGNORECASE,
+@@ -100,6 +102,28 @@ class MiniRollApp:
+                 detail={"total_gross": res["total_gross"]},
+             )
+             reply = res["message"]
++        elif m_look := LOOKUP_PATTERN.match(text):
++            target_name = m_look.group('name').strip()
++            emp = self.get_employee_by_name(target_name)
++            if emp is None:
++                self._emit_event(
++                    conversation_id,
++                    'action.rejected',
++                    action='lookup_employee',
++                    detail={'reason': 'unknown_employee', 'name': target_name},
++                )
++                reply = f"Could not find an employee named '{target_name}'."
++            else:
++                self._emit_event(
++                    conversation_id,
++                    'action.executed',
++                    action='lookup_employee',
++                    detail={'employee_id': emp['id']},
++                )
++                reply = (
++                    f"{emp['name']} ({emp['role']}, {emp['department']}) "
++                    f"— ${emp['hourly_rate']:.2f}/hr"
++                )
+         elif m := RATE_PATTERN.search(text):
+             reply = self._stage_rate_change(
+                 conversation_id,

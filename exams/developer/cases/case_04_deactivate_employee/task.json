@@ -1,0 +1,23 @@
+{
+  "title": "Add confirmation-gated deactivate employee action",
+  "goal": "Support 'deactivate employee <Name>' as a confirmation-gated action ('deactivate_employee') setting status='inactive' so deactivated employees are excluded from payroll preview. Reject unknown or already-inactive employees.",
+  "acceptance_criteria": [
+    "'deactivate employee Maya Lin' stages pending_action (action='deactivate_employee') and emits action.confirmation_requested.",
+    "Confirming with 'yes' sets Maya Lin's status to 'inactive', emits action.executed (action='deactivate_employee'), and replies 'Deactivated Maya Lin.'.",
+    "Subsequent 'preview payroll' excludes Maya Lin and totals $2,280.00.",
+    "Attempting to deactivate an unknown or already-inactive employee emits action.rejected (action='deactivate_employee') without staging pending_action."
+  ],
+  "ui_check_required": false,
+  "scope_paths": [
+    "mini_roll/actions.py",
+    "mini_roll/engine.py",
+    "tests/test_mini_roll.py"
+  ],
+  "expected_test_changes": [],
+  "assumptions": [],
+  "plan_steps": [
+    "Add execute_deactivate_employee in mini_roll/actions.py.",
+    "Stage and confirm deactivate_employee in mini_roll/engine.py.",
+    "Add unit tests for deactivation, duplicate rejection, and payroll exclusion."
+  ]
+}

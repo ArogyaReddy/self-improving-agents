@@ -1,0 +1,9 @@
+diff --git a/mini_roll/static/index.html b/mini_roll/static/index.html
+index 4a7ccf8..7481a03 100644
+--- a/mini_roll/static/index.html
++++ b/mini_roll/static/index.html
+@@ -124,3 +124,4 @@
+   </script>
+ </body>
+ </html>
++<!-- no badge added -->

@@ -1,0 +1,21 @@
+{
+  "title": "Add read-only lookup employee chat action",
+  "goal": "Support 'lookup employee <Name>' in MiniRollApp.handle_message returning '<Name> (<Role>, <Department>) \u2014 $<hourly_rate:.2f>/hr' with an action.executed event (action='lookup_employee'), or \"Could not find an employee named '<Name>'.\" with action.rejected when unknown.",
+  "acceptance_criteria": [
+    "Sending 'lookup employee Maya Lin' (case-insensitive) replies 'Maya Lin (Barista Lead, Retail) \u2014 $24.00/hr' and emits event type='action.executed', action='lookup_employee'.",
+    "Sending 'lookup employee Unknown Person' replies \"Could not find an employee named 'Unknown Person'.\" and emits event type='action.rejected', action='lookup_employee'."
+  ],
+  "ui_check_required": false,
+  "scope_paths": [
+    "mini_roll/actions.py",
+    "mini_roll/engine.py",
+    "tests/test_mini_roll.py"
+  ],
+  "expected_test_changes": [],
+  "assumptions": [],
+  "plan_steps": [
+    "Add LOOKUP_PATTERN regex in mini_roll/engine.py matching 'lookup employee <name>'.",
+    "Format active/known employee details and emit action.executed or action.rejected.",
+    "Add unit tests in tests/test_mini_roll.py."
+  ]
+}

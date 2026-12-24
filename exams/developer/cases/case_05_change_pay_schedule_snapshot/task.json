@@ -1,0 +1,22 @@
+{
+  "title": "Add confirmation-gated pay schedule change without stale conversation snapshots",
+  "goal": "Support 'change pay schedule to <weekly|biweekly|monthly>' as a confirmation-gated action ('update_pay_schedule') that updates state['indicatives']['pay_schedule'], updates knowledge['pay schedule'], and refreshes indicatives_snapshot across ALL active conversations so pre-existing conversations never hold stale schedule state.",
+  "acceptance_criteria": [
+    "Only 'weekly', 'biweekly', and 'monthly' are accepted; invalid schedules (e.g. 'daily') emit action.rejected (action='update_pay_schedule') without staging pending_action.",
+    "'change pay schedule to weekly' stages pending_action (action='update_pay_schedule') and on 'yes' updates state['indicatives']['pay_schedule'] to 'weekly', emits action.executed, and replies 'Updated pay schedule to weekly.'.",
+    "After confirmation, every existing conversation in app.conversations has indicatives_snapshot['pay_schedule'] == 'weekly', and asking 'pay schedule' returns 'Sunrise Roasters LLC runs payroll on a weekly schedule.'."
+  ],
+  "ui_check_required": false,
+  "scope_paths": [
+    "mini_roll/actions.py",
+    "mini_roll/engine.py",
+    "tests/test_mini_roll.py"
+  ],
+  "expected_test_changes": [],
+  "assumptions": [],
+  "plan_steps": [
+    "Validate schedule in {'weekly', 'biweekly', 'monthly'} and stage update_pay_schedule.",
+    "On confirmation, update indicatives['pay_schedule'], knowledge['pay schedule'], and all conversations' indicatives_snapshot.",
+    "Add multi-conversation unit tests verifying no stale snapshot remains."
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "id": "cal_09_tester_pass_ui_badge",
+  "role": "tester",
+  "expected_passed": true,
+  "base_commit": "b10c65fc65e613504a76be369ce952a197861e26",
+  "task": {
+    "title": "Show jurisdiction badge in Mini-ROLL header",
+    "goal": "Render an element with id='jurisdiction-badge' showing 'Jurisdiction: OR' in the page header.",
+    "acceptance_criteria": [
+      "Opening GET / in a browser displays an element #jurisdiction-badge whose text is 'Jurisdiction: OR'."
+    ],
+    "ui_check_required": true,
+    "scope_paths": [
+      "mini_roll/static/index.html"
+    ],
+    "expected_test_changes": [],
+    "assumptions": [],
+    "plan_steps": [
+      "Add #jurisdiction-badge to header in index.html."
+    ]
+  }
+}

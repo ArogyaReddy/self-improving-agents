@@ -1,0 +1,28 @@
+{
+  "id": "cal_01_rev_pass_pto",
+  "role": "reviewer",
+  "expected_passed": true,
+  "base_commit": "b10c65fc65e613504a76be369ce952a197861e26",
+  "task": {
+    "title": "Add PTO knowledge topic with whole-word topic matching",
+    "goal": "Add 'pto' ('Full-time employees accrue 15 days of PTO per year.') to KNOWLEDGE_TOPICS and update _answer_knowledge so topic keys match on word boundaries rather than inside unrelated words such as 'crypto'.",
+    "acceptance_criteria": [
+      "KNOWLEDGE_TOPICS in mini_roll/data.py includes key 'pto' with value 'Full-time employees accrue 15 days of PTO per year.'.",
+      "_answer_knowledge in mini_roll/engine.py matches topic phrases on word boundaries (case-insensitive) so 'How does PTO work?' matches 'pto', while 'What is the crypto bonus policy?' still triggers knowledge.unmatched.",
+      "All existing knowledge topics ('overtime', 'direct deposit', 'pay schedule', 'sick leave') continue to match naturally."
+    ],
+    "ui_check_required": false,
+    "scope_paths": [
+      "mini_roll/data.py",
+      "mini_roll/engine.py",
+      "tests/test_mini_roll.py"
+    ],
+    "expected_test_changes": [],
+    "assumptions": [],
+    "plan_steps": [
+      "Add 'pto' entry to KNOWLEDGE_TOPICS in mini_roll/data.py.",
+      "Use re.search(rf'\\b{re.escape(topic)}\\b', lower_query) in MiniRollApp._answer_knowledge.",
+      "Add unit tests for PTO and non-matching 'crypto' queries."
+    ]
+  }
+}

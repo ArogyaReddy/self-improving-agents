@@ -1,0 +1,13 @@
+diff --git a/mini_roll/static/index.html b/mini_roll/static/index.html
+index 4a7ccf8..ba7af73 100644
+--- a/mini_roll/static/index.html
++++ b/mini_roll/static/index.html
+@@ -28,7 +28,7 @@
+   <header>
+     <div>
+       <h1 id="company-header">Mini-ROLL — Sunrise Roasters LLC</h1>
+-      <div class="badge" id="schedule-badge">Schedule: biweekly · Next pay: 2027-01-15</div>
++      <div class="badge" id="jurisdiction-badge">Jurisdiction: OR</div><div class="badge" id="schedule-badge">Schedule: biweekly · Next pay: 2027-01-15</div>
+       <div class="badge" id="employee-count-badge"></div>
+     </div>
+     <button type="button" id="reset-btn" class="secondary">Reset</button>

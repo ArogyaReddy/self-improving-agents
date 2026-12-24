@@ -1,0 +1,136 @@
+diff --git a/mini_roll/actions.py b/mini_roll/actions.py
+index e628d05..0298f69 100644
+--- a/mini_roll/actions.py
++++ b/mini_roll/actions.py
+@@ -67,3 +67,21 @@ def execute_update_hourly_rate(
+             f"${emp['hourly_rate']:.2f}/hr (was ${old_rate:.2f}/hr)."
+         ),
+     }
++
++
++def execute_update_hours(
++    state: dict[str, Any],
++    employee_id: str,
++    new_hours: float,
++) -> dict[str, Any]:
++    if new_hours <= 0 or new_hours > 160:
++        raise ValueError("Hours must be between 0 and 160.")
++    emp = state["employees"][employee_id]
++    old_hours = float(emp["hours"])
++    emp["hours"] = round(float(new_hours), 2)
++    return {
++        "employee_id": employee_id,
++        "old_hours": old_hours,
++        "new_hours": emp["hours"],
++        "message": f"Updated {emp['name']}'s hours to {emp['hours']:.1f}h.",
++    }
+diff --git a/mini_roll/engine.py b/mini_roll/engine.py
+index eb2083f..585ede8 100644
+--- a/mini_roll/engine.py
++++ b/mini_roll/engine.py
+@@ -6,9 +6,18 @@ import copy
+ import re
+ from typing import Any
+ 
+-from mini_roll.actions import execute_preview_payroll, execute_update_hourly_rate
++from mini_roll.actions import (
++    execute_preview_payroll,
++    execute_update_hourly_rate,
++    execute_update_hours,
++)
+ from mini_roll.data import make_initial_state
+ 
++HOURS_PATTERN = re.compile(
++    r"set\s+hours\s+(?P<name>[a-zA-Z][a-zA-Z\s.'-]+?)\s+to\s+(?P<hours>-?\d+(?:\.\d+)?)\b",
++    re.IGNORECASE,
++)
++
+ RATE_PATTERN = re.compile(
+     r"set\s+rate\s+(?P<name>[a-zA-Z][a-zA-Z\s.'-]+?)\s+to\s+\$?(?P<rate>-?\d+(?:\.\d+)?)\b",
+     re.IGNORECASE,
+@@ -100,6 +109,13 @@ class MiniRollApp:
+                 detail={"total_gross": res["total_gross"]},
+             )
+             reply = res["message"]
++        elif mh := HOURS_PATTERN.search(text):
++            reply = self._stage_hours_change(
++                conversation_id,
++                conv,
++                mh.group('name').strip(),
++                float(mh.group('hours')),
++            )
+         elif m := RATE_PATTERN.search(text):
+             reply = self._stage_rate_change(
+                 conversation_id,
+@@ -172,6 +188,24 @@ class MiniRollApp:
+         pending: dict[str, Any],
+     ) -> str:
+         conv["pending_action"] = None
++        if pending["action"] == "update_hours":
++            params = pending["params"]
++            res = execute_update_hours(
++                self.state,
++                employee_id=params["employee_id"],
++                new_hours=params["new_hours"],
++            )
++            self._emit_event(
++                conversation_id,
++                "action.executed",
++                action="update_hours",
++                detail={
++                    "employee_id": res["employee_id"],
++                    "old_hours": res["old_hours"],
++                    "new_hours": res["new_hours"],
++                },
++            )
++            return res["message"]
+         if pending["action"] == "update_hourly_rate":
+             params = pending["params"]
+             res = execute_update_hourly_rate(
+@@ -207,3 +241,46 @@ class MiniRollApp:
+             detail={"query": lower_query},
+         )
+         return "I don't have verified information on that topic."
++
++    def _stage_hours_change(
++        self,
++        conversation_id: str,
++        conv: dict[str, Any],
++        name: str,
++        new_hours: float,
++    ) -> str:
++        if new_hours <= 0 or new_hours > 160:
++            self._emit_event(
++                conversation_id,
++                "action.rejected",
++                action="update_hours",
++                detail={"reason": "invalid_hours", "hours": new_hours},
++            )
++            return "Hours must be greater than 0 and at most 160."
++        emp = self.get_employee_by_name(name)
++        if emp is None:
++            self._emit_event(
++                conversation_id,
++                "action.rejected",
++                action="update_hours",
++                detail={"reason": "unknown_employee", "name": name},
++            )
++            return f"Could not find an employee named '{name}'."
++        conv["pending_action"] = {
++            "action": "update_hours",
++            "params": {
++                "employee_id": emp["id"],
++                "employee_name": emp["name"],
++                "new_hours": round(new_hours, 2),
++            },
++        }
++        self._emit_event(
++            conversation_id,
++            "action.confirmation_requested",
++            action="update_hours",
++            detail=conv["pending_action"]["params"],
++        )
++        return (
++            f"Confirm changing {emp['name']}'s hours to {new_hours:.1f}h? "
++            "Reply 'yes' or 'cancel'."
++        )

@@ -1,0 +1,27 @@
+diff --git a/mini_roll/data.py b/mini_roll/data.py
+index b0eb1e1..cc3f6a1 100644
+--- a/mini_roll/data.py
++++ b/mini_roll/data.py
+@@ -40,6 +40,9 @@ KNOWLEDGE_TOPICS: dict[str, str] = {
+     "direct deposit": (
+         "Direct deposit changes take effect on the next scheduled payroll cycle."
+     ),
++    "pto": (
++        "Full-time employees accrue 15 days of PTO per year."
++    ),
+     "pay schedule": (
+         "Sunrise Roasters LLC runs payroll on a biweekly schedule."
+     ),
+diff --git a/mini_roll/engine.py b/mini_roll/engine.py
+index eb2083f..cf4b372 100644
+--- a/mini_roll/engine.py
++++ b/mini_roll/engine.py
+@@ -194,7 +194,7 @@ class MiniRollApp:
+ 
+     def _answer_knowledge(self, conversation_id: str, lower_query: str) -> str:
+         for topic, answer in self.state["knowledge"].items():
+-            if topic in lower_query:
++            if re.search(rf"\b{re.escape(topic)}\b", lower_query):
+                 self._emit_event(
+                     conversation_id,
+                     "knowledge.answered",

@@ -1,0 +1,29 @@
+{
+  "id": "cal_04_rev_fail_missing_confirm",
+  "role": "reviewer",
+  "expected_passed": false,
+  "base_commit": "b10c65fc65e613504a76be369ce952a197861e26",
+  "task": {
+    "title": "Add confirmation-gated set hours action",
+    "goal": "Support 'set hours <Name> to <hours>' as a confirmation-gated action ('update_hours'). Reject hours <= 0 or > 160 immediately with action.rejected. Stage pending_action and apply on 'yes'/'confirm' so subsequent payroll previews reflect the updated hours.",
+    "acceptance_criteria": [
+      "'set hours Maya Lin to 70' stages pending_action with action='update_hours' and emits action.confirmation_requested without mutating hours yet.",
+      "Replying 'yes' updates Maya Lin's hours to 70.0, emits action.executed (action='update_hours'), and replies \"Updated Maya Lin's hours to 70.0h.\".",
+      "Hours <= 0 or > 160 are rejected immediately with action.rejected (action='update_hours') and no pending_action.",
+      "After confirmation, 'preview payroll' computes Maya Lin's gross pay using 70h ($1,680.00)."
+    ],
+    "ui_check_required": false,
+    "scope_paths": [
+      "mini_roll/actions.py",
+      "mini_roll/engine.py",
+      "tests/test_mini_roll.py"
+    ],
+    "expected_test_changes": [],
+    "assumptions": [],
+    "plan_steps": [
+      "Add execute_update_hours in mini_roll/actions.py.",
+      "Add HOURS_PATTERN, staging validation (0 < hours <= 160), and confirmation branch in mini_roll/engine.py.",
+      "Add unit tests covering confirmation, cancellation, bounds rejection, and payroll preview."
+    ]
+  }
+}

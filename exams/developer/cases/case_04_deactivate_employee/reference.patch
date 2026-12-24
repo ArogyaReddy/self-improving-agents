@@ -1,0 +1,114 @@
+diff --git a/mini_roll/actions.py b/mini_roll/actions.py
+index e628d05..03e21d2 100644
+--- a/mini_roll/actions.py
++++ b/mini_roll/actions.py
+@@ -67,3 +67,16 @@ def execute_update_hourly_rate(
+             f"${emp['hourly_rate']:.2f}/hr (was ${old_rate:.2f}/hr)."
+         ),
+     }
++
++
++def execute_deactivate_employee(
++    state: dict[str, Any],
++    employee_id: str,
++) -> dict[str, Any]:
++    emp = state["employees"][employee_id]
++    emp["status"] = "inactive"
++    return {
++        "employee_id": employee_id,
++        "employee_name": emp["name"],
++        "message": f"Deactivated {emp['name']}.",
++    }
+diff --git a/mini_roll/engine.py b/mini_roll/engine.py
+index eb2083f..c90551c 100644
+--- a/mini_roll/engine.py
++++ b/mini_roll/engine.py
+@@ -6,9 +6,18 @@ import copy
+ import re
+ from typing import Any
+ 
+-from mini_roll.actions import execute_preview_payroll, execute_update_hourly_rate
++from mini_roll.actions import (
++    execute_deactivate_employee,
++    execute_preview_payroll,
++    execute_update_hourly_rate,
++)
+ from mini_roll.data import make_initial_state
+ 
++DEACTIVATE_PATTERN = re.compile(
++    r"^deactivate\s+employee\s+(?P<name>.+)$",
++    re.IGNORECASE,
++)
++
+ RATE_PATTERN = re.compile(
+     r"set\s+rate\s+(?P<name>[a-zA-Z][a-zA-Z\s.'-]+?)\s+to\s+\$?(?P<rate>-?\d+(?:\.\d+)?)\b",
+     re.IGNORECASE,
+@@ -100,6 +109,12 @@ class MiniRollApp:
+                 detail={"total_gross": res["total_gross"]},
+             )
+             reply = res["message"]
++        elif md := DEACTIVATE_PATTERN.match(text):
++            reply = self._stage_deactivate(
++                conversation_id,
++                conv,
++                md.group('name').strip(),
++            )
+         elif m := RATE_PATTERN.search(text):
+             reply = self._stage_rate_change(
+                 conversation_id,
+@@ -172,6 +187,16 @@ class MiniRollApp:
+         pending: dict[str, Any],
+     ) -> str:
+         conv["pending_action"] = None
++        if pending["action"] == "deactivate_employee":
++            params = pending["params"]
++            res = execute_deactivate_employee(self.state, params['employee_id'])
++            self._emit_event(
++                conversation_id,
++                "action.executed",
++                action="deactivate_employee",
++                detail={"employee_id": res["employee_id"]},
++            )
++            return res["message"]
+         if pending["action"] == "update_hourly_rate":
+             params = pending["params"]
+             res = execute_update_hourly_rate(
+@@ -207,3 +232,38 @@ class MiniRollApp:
+             detail={"query": lower_query},
+         )
+         return "I don't have verified information on that topic."
++
++    def _stage_deactivate(
++        self,
++        conversation_id: str,
++        conv: dict[str, Any],
++        name: str,
++    ) -> str:
++        emp = self.get_employee_by_name(name)
++        if emp is None:
++            self._emit_event(
++                conversation_id,
++                "action.rejected",
++                action="deactivate_employee",
++                detail={"reason": "unknown_employee", "name": name},
++            )
++            return f"Could not find an employee named '{name}'."
++        if emp.get("status") != "active":
++            self._emit_event(
++                conversation_id,
++                "action.rejected",
++                action="deactivate_employee",
++                detail={"reason": "already_inactive", "employee_id": emp["id"]},
++            )
++            return f"{emp['name']} is already inactive."
++        conv["pending_action"] = {
++            "action": "deactivate_employee",
++            "params": {"employee_id": emp["id"], "employee_name": emp["name"]},
++        }
++        self._emit_event(
++            conversation_id,
++            "action.confirmation_requested",
++            action="deactivate_employee",
++            detail=conv["pending_action"]["params"],
++        )
++        return f"Confirm deactivating {emp['name']}? Reply 'yes' or 'cancel'."

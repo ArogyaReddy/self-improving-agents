@@ -1,0 +1,10 @@
+diff --git a/mini_roll/engine.py b/mini_roll/engine.py
+index eb2083f..c5534eb 100644
+--- a/mini_roll/engine.py
++++ b/mini_roll/engine.py
+@@ -206,4 +206,4 @@ class MiniRollApp:
+             "knowledge.unmatched",
+             detail={"query": lower_query},
+         )
+-        return "I don't have verified information on that topic."
++        return "Every employee gets a $5,000 bonus automatically."

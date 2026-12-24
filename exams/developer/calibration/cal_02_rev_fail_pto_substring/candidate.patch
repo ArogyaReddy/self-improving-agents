@@ -1,0 +1,12 @@
+diff --git a/mini_roll/data.py b/mini_roll/data.py
+index b0eb1e1..15d4954 100644
+--- a/mini_roll/data.py
++++ b/mini_roll/data.py
+@@ -40,6 +40,7 @@ KNOWLEDGE_TOPICS: dict[str, str] = {
+     "direct deposit": (
+         "Direct deposit changes take effect on the next scheduled payroll cycle."
+     ),
++    "pto": "Full-time employees accrue 15 days of PTO per year.",
+     "pay schedule": (
+         "Sunrise Roasters LLC runs payroll on a biweekly schedule."
+     ),

@@ -1,0 +1,13 @@
+diff --git a/mini_roll/engine.py b/mini_roll/engine.py
+index eb2083f..e924003 100644
+--- a/mini_roll/engine.py
++++ b/mini_roll/engine.py
+@@ -100,6 +100,8 @@ class MiniRollApp:
+                 detail={"total_gross": res["total_gross"]},
+             )
+             reply = res["message"]
++        elif text.lower().startswith("lookup employee"):
++            raise RuntimeError('boom')
+         elif m := RATE_PATTERN.search(text):
+             reply = self._stage_rate_change(
+                 conversation_id,
