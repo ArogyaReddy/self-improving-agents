@@ -1,7 +1,7 @@
 {
   "run_id": "20261224-102834PM-57360d",
   "created_at_utc": "2026-12-25T03:28:34.307223+00:00",
-  "status": "RUNNING",
+  "status": "STOPPED",
   "mode": "planned",
   "target": "repo",
   "runtime": "claude",
@@ -75,7 +75,7 @@
     "tests/test_project_run.py"
   ],
   "branch": null,
-  "stop_reason": null,
+  "stop_reason": "stopped by hand: the plan's file list was incomplete",
   "goal": "Implement \"Run A - catch more before the Manager sees it\" from section 3.6 of docs/04-pipeline-plan.md. Only Run A; Run B is a later run.\n\n1. pipeline/agents/pipeline-planner.md and pipeline/agents/project/pipeline-planner.md: every plan lists failure cases (bad input, unsafe files, errors) as acceptance criteria starting with \"Failure case:\".\n2. pipeline/agents/pipeline-analyzer.md and pipeline/agents/project/pipeline-analyzer.md: a missing requirement is a blocker, including no failure case for a risk the change has.\n3. The Tester runs on every change that passes the Reviewer, for practice, repo and project targets, lite and full. With no web page it runs the changed code and tries to break it on its throwaway copy (tools/prompts.py tester_prompt, a project wording with no Mini-ROLL text, and pipeline/agents/project/pipeline-tester.md). A failing Tester verdict goes back to the Developer. Update the README line and docs that say the Tester runs only for web changes.\n\nDo not edit the Reviewer agent files, tools/workspace_checks.py or other protected files. Existing tests that assume the Tester is skipped may change; list them in expected_test_changes. Failure cases to cover: Tester verdict failing on the last try, a Tester session that times out, and a Tester that edits its throwaway copy (must not reach the delivered diff).",
   "analyzer": {
     "approved": true,
