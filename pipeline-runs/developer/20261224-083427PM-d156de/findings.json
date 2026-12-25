@@ -1,1 +1,8 @@
-[]
+[
+  {
+    "kind": "missed-requirement",
+    "message": "The plan to run the pipeline on another git repository had no requirement about unsafe content in that repository. A committed symbolic link leading outside it was followed, so host files reached the agent and the task branch; ignored files such as .env were also delivered. The Planner listed no failure case for untrusted input and the Analyzer approved the plan.",
+    "location": "manager-report",
+    "source": "manager"
+  }
+]
