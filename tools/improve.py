@@ -23,6 +23,7 @@ from tools.interpreter import ensure_supported_python  # noqa: E402
 if __name__ == "__main__":
     ensure_supported_python()
 
+from tools.progress import run_agent  # noqa: E402
 from tools.replay import (  # noqa: E402
     compare_playbooks,
     list_case_dirs,
@@ -224,7 +225,8 @@ def draft_past_task_hidden_tests(
             work_dir = tmp_root / "plan_work"
             create_temp_practice_git_repo(base_dir, work_dir)
             try:
-                res = adapter.run_role(
+                res = run_agent(
+                adapter,
                     role="planner",
                     prompt=prompt + problem,
                     work_dir=work_dir,
@@ -425,7 +427,8 @@ def run_advisor_proposal(
             "that prevents this class of defect without hardcoding task names or employee names, "
             "then return your JSON summary and rationale."
         )
-        res = adapter.run_role(
+        res = run_agent(
+                adapter,
             role="advisor",
             prompt=prompt,
             work_dir=adv_work,

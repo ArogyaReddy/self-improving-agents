@@ -34,3 +34,13 @@ Run `python3 tools/pipeline.py` using Bash with the arguments the user supplied:
   ```
 
 Relay the script's summary, artifact paths under `pipeline-runs/developer/<run-id>/`, and the exact `--continue` command back to the user without waiting on interactive stdin.
+
+## Show which agent is working
+
+The script prints a legend, then a line with a coloured badge when each agent starts, every 30 seconds while it works, and when it ends. To show this in chat, run the command in the background with `> <log> 2>&1`, then follow the log with the Monitor tool, leaving the heartbeats out:
+
+```bash
+tail -n +1 -F <log> | grep --line-buffered -E "▶|✔|✖|⏸|■|verdict"
+```
+
+Repeat each new line to the user as it arrives. In a terminal the user can instead run the command directly, or `tail -f pipeline-runs/developer/<run-id>/progress.log`.

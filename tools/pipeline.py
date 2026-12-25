@@ -11,7 +11,6 @@ import re
 import shutil
 import sys
 import tempfile
-import time
 import uuid
 from pathlib import Path
 from typing import Any
@@ -24,6 +23,8 @@ from tools.interpreter import ensure_supported_python  # noqa: E402
 if __name__ == "__main__":
     ensure_supported_python()
 
+from tools import progress
+from tools.progress import run_agent
 from tools.project_run import project_runs_root, validate_project_target
 from tools.prompts import developer_prompt, planner_prompt, reviewer_prompt, tester_prompt
 from tools.review_doc import update_review_doc
@@ -162,9 +163,10 @@ def format_plan_markdown(task_plan: dict[str, Any], analyzer: dict[str, Any] | N
     return "\n".join(lines) + "\n"
 
 
-def _progress(step: str) -> None:
-    """Say what is starting: an agent session can run for minutes without any output."""
-    print(f"[{time.strftime('%H:%M:%S')}] {step}", file=sys.stderr, flush=True)
+def _show_status_in(run_dir: Path) -> None:
+    progress.log_file = run_dir / "progress.log"
+    progress.legend()
+    progress.say("manager", f"run {run_dir.name} - follow with: tail -f {progress.log_file}")
 
 
 def _record_call(
@@ -212,6 +214,7 @@ def _finalize_stopped(
 ) -> dict[str, Any]:
     state["status"] = "STOPPED"
     state["stop_reason"] = reason
+    progress.say("manager", f"■ run stopped: {reason}")
     state["total_cost_usd"] = round(float(state["total_cost_usd"]) + cost_usd, 6)
     if add_script_finding and not state["findings"]:
         state["findings"].append(
@@ -289,6 +292,7 @@ def run_pipeline_start(
     runs_dir = runs_root or (repo_root / "pipeline-runs" / "developer")
     run_dir = runs_dir / run_id
     run_dir.mkdir(parents=True, exist_ok=True)
+    _show_status_in(run_dir)
 
     state: dict[str, Any] = {
         "run_id": run_id,
@@ -380,8 +384,8 @@ def run_pipeline_start(
         planner_sid = str(uuid.uuid4())
         analyzer_sid = str(uuid.uuid4())
         try:
-            _progress("planner started")
-            p_res = adapter.run_role(
+            p_res = run_agent(
+                adapter,
                 role="planner",
                 prompt=planner_prompt(user_request, target),
                 work_dir=plan_work,
@@ -401,8 +405,8 @@ def run_pipeline_start(
                 "Flag ONLY genuine blockers:\n\n"
                 f"{json.dumps(task_plan, indent=2)}"
             )
-            _progress("analyzer started")
-            a_res = adapter.run_role(
+            a_res = run_agent(
+                adapter,
                 role="analyzer",
                 prompt=an_prompt,
                 work_dir=an_work,
@@ -424,8 +428,8 @@ def run_pipeline_start(
                     "the updated full task specification and plan:\n\n"
                     + "\n".join(f"- {b}" for b in analyzer_out["blockers"])
                 )
-                _progress("planner started")
-                p_fix = adapter.run_role(
+                p_fix = run_agent(
+                adapter,
                     role="planner",
                     prompt=fix_prompt,
                     work_dir=plan_work,
@@ -444,8 +448,8 @@ def run_pipeline_start(
                     "Re-check ONLY whether your previous blockers are resolved in this updated "
                     f"plan:\n\n{json.dumps(task_plan, indent=2)}"
                 )
-                _progress("analyzer started")
-                a_fix = adapter.run_role(
+                a_fix = run_agent(
+                adapter,
                     role="analyzer",
                     prompt=recheck_prompt,
                     work_dir=an_work,
@@ -477,6 +481,7 @@ def run_pipeline_start(
     if not auto_approve:
         state["status"] = "WAITING_FOR_GO"
         save_run_state(run_dir, state)
+        progress.say("manager", "⏸ waiting for you: read plan.md, then --continue with --yes/--no")
         update_review_doc(repo_root)
         return state
 
@@ -508,6 +513,7 @@ def run_pipeline_continue(
         raise FileNotFoundError(f"Unknown run_id '{run_id}' (missing {state_file})")
 
     state = json.loads(state_file.read_text(encoding="utf-8"))
+    _show_status_in(run_dir)
     adapter.external_project = state.get("target") == "project"
     status = state.get("status")
 
@@ -533,7 +539,7 @@ def run_pipeline_continue(
             # Put the run back at the GO checkpoint so the same command can be repeated.
             state.update(status="WAITING_FOR_GO", tries=0, findings=[])
             save_run_state(run_dir, state)
-            _progress(f"interrupted: run --continue {run_id} --yes again to restart the build")
+            progress.say("manager", f"interrupted: --continue {run_id} --yes restarts the build")
             raise
 
     if status in {"WAITING_FOR_LOCK", "WAITING_FOR_APPROVAL"}:
@@ -607,8 +613,8 @@ def _execute_build_phase(
                         f"{json.dumps(feedback_Issues, indent=2)}"
                     )
 
-                _progress("developer started")
-                d_res = adapter.run_role(
+                d_res = run_agent(
+                adapter,
                     role="developer",
                     prompt=dev_prompt,
                     work_dir=dev_work,
@@ -621,14 +627,15 @@ def _execute_build_phase(
                 _record_call(run_dir, state, d_res, max_task_usd)
 
                 # 1. Zero-token script checks (tests, base tests, ruff, scope)
-                _progress("checks started (tests, lint, scope)")
-                check = run_script_checks(
-                    temp_repo=dev_work,
-                    base_practice_dir=base_practice,
-                    scope_paths=None if lite else task_plan["scope_paths"],
-                    expected_test_changes=task_plan.get("expected_test_changes", []),
-                    target=target,
-                )
+                with progress.stage("checks") as notes:
+                    check = run_script_checks(
+                        temp_repo=dev_work,
+                        base_practice_dir=base_practice,
+                        scope_paths=None if lite else task_plan["scope_paths"],
+                        expected_test_changes=task_plan.get("expected_test_changes", []),
+                        target=target,
+                    )
+                    notes.append("- passed" if check.passed else "- FAILED, back to developer")
                 last_diff = check.diff_text
                 state["modified_existing_tests"] = check.modified_existing_tests
                 (run_dir / "diff.patch").write_bytes(last_diff.encode("utf-8", "surrogateescape"))
@@ -648,8 +655,8 @@ def _execute_build_phase(
                 rev_work = tmp_root / f"rev_work_{attempt}"
                 materialize_throwaway_copy(base_practice, last_diff, rev_work)
                 try:
-                    _progress("reviewer started")
-                    r_res = adapter.run_role(
+                    r_res = run_agent(
+                adapter,
                         role="reviewer",
                         prompt=reviewer_prompt(task_plan, last_diff, target),
                         work_dir=rev_work,
@@ -666,6 +673,12 @@ def _execute_build_phase(
 
                 _record_call(run_dir, state, r_res, max_task_usd)
                 assert r_res.structured is not None
+                found = len(r_res.structured["issues"])
+                progress.say(
+                    "reviewer",
+                    "verdict: passed" if r_res.structured["passed"]
+                    else f"verdict: {found} issue(s), back to developer",
+                )
                 if not r_res.structured["passed"]:
                     rev_issues = r_res.structured["issues"]
                     for iss in rev_issues:
@@ -681,8 +694,8 @@ def _execute_build_phase(
                     test_work = tmp_root / f"test_work_{attempt}"
                     materialize_throwaway_copy(base_practice, last_diff, test_work)
                     try:
-                        _progress("tester started")
-                        t_res = adapter.run_role(
+                        t_res = run_agent(
+                adapter,
                             role="tester",
                             prompt=tester_prompt(task_plan, target),
                             work_dir=test_work,
@@ -724,6 +737,7 @@ def _execute_build_phase(
                 )
                 state["status"] = "DONE"
                 state["branch"] = branch_name
+                progress.say("manager", f"⏸ run done, waiting for you to merge {branch_name}")
                 save_run_state(run_dir, state)
                 _notify_improvement_trigger(repo_root, run_dir, state, adapter)
                 return state

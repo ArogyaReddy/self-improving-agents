@@ -53,7 +53,8 @@ class ProgressTests(unittest.TestCase):
                 run_id = run_pipeline_start(repo_root=repo, adapter=fake, goal="note")["run_id"]
                 done = run_pipeline_continue(repo, fake, run_id, decision_yes=True)
             self.assertEqual(done["status"], "DONE")
-            steps = [line.split("] ", 1)[1].split()[0] for line in err.getvalue().splitlines()]
+            lines = err.getvalue().splitlines()
+            steps = [line.split()[2].lower() for line in lines if "▶ started" in line]
             self.assertEqual(steps, ["planner", "analyzer", "developer", "checks", "reviewer"])
 
     def test_interrupted_continue_keeps_the_cost_and_can_be_run_again(self) -> None:

@@ -21,6 +21,7 @@ from tools.interpreter import ensure_supported_python  # noqa: E402
 if __name__ == "__main__":
     ensure_supported_python()
 
+from tools.progress import run_agent
 from tools.prompts import developer_prompt, reviewer_prompt, tester_prompt
 from tools.runtimes import (
     DEFAULT_CLAUDE_MODEL,
@@ -193,7 +194,8 @@ def run_single_replay_trial(
         meta_dir = tmp_root / "meta"
 
         try:
-            d_res = adapter.run_role(
+            d_res = run_agent(
+                adapter,
                 role="developer",
                 prompt=developer_prompt(task_plan),
                 work_dir=dev_work,
@@ -235,7 +237,8 @@ def run_single_replay_trial(
         rev_work = tmp_root / "rev_work"
         materialize_throwaway_copy(base_practice, check.diff_text, rev_work)
         try:
-            r_res = adapter.run_role(
+            r_res = run_agent(
+                adapter,
                 role="reviewer",
                 prompt=reviewer_prompt(task_plan, check.diff_text),
                 work_dir=rev_work,
@@ -272,7 +275,8 @@ def run_single_replay_trial(
             test_work = tmp_root / "test_work"
             materialize_throwaway_copy(base_practice, check.diff_text, test_work)
             try:
-                t_res = adapter.run_role(
+                t_res = run_agent(
+                adapter,
                     role="tester",
                     prompt=tester_prompt(task_plan),
                     work_dir=test_work,
@@ -409,7 +413,8 @@ def run_calibration(repo_root: Path, adapter: Any, calibration_dir: Path) -> dic
                     "ui_check_required is true), then stop the server:\n\n"
                     f"{json.dumps(task_plan, indent=2)}"
                 )
-            res = adapter.run_role(
+            res = run_agent(
+                adapter,
                 role=role,
                 prompt=prompt,
                 work_dir=work,
