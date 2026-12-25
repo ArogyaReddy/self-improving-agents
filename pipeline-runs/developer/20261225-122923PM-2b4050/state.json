@@ -1,0 +1,75 @@
+{
+  "run_id": "20261225-122923PM-2b4050",
+  "created_at_utc": "2026-12-25T17:29:23.325846+00:00",
+  "status": "WAITING_FOR_GO",
+  "mode": "planned",
+  "target": "repo",
+  "runtime": "claude",
+  "cli_version": "2.1.197 (Claude Code)",
+  "model": "claude-sonnet-5",
+  "playbook_path": "pipeline/skills/developer-playbook/SKILL.md",
+  "playbook_hash": "e0b41525030f455e4319e2605a9ff4c96e5d7dfaee56d171e2777f920397dc13",
+  "base_commit": "9eaee1b0289b3a2dad8e7598cbc757d234fe48e7",
+  "tries": 0,
+  "total_cost_usd": 5.952395,
+  "total_credits": 0.0,
+  "input_tokens": 5000257,
+  "output_tokens": 128423,
+  "calls": [
+    {
+      "role": "planner",
+      "session_id": "7ad7a8de-e5cc-4214-a5d1-d8e89c3e8df6",
+      "resume": false,
+      "cost_usd": 2.582639,
+      "credits": 0.0,
+      "input_tokens": 1712332,
+      "output_tokens": 84076
+    },
+    {
+      "role": "analyzer",
+      "session_id": "6934fa73-3c63-42cf-ab8f-5f51ecfe0d24",
+      "resume": false,
+      "cost_usd": 1.386125,
+      "credits": 0.0,
+      "input_tokens": 1771113,
+      "output_tokens": 16295
+    },
+    {
+      "role": "planner",
+      "session_id": "7ad7a8de-e5cc-4214-a5d1-d8e89c3e8df6",
+      "resume": true,
+      "cost_usd": 1.794341,
+      "credits": 0.0,
+      "input_tokens": 1382223,
+      "output_tokens": 27518
+    },
+    {
+      "role": "analyzer",
+      "session_id": "6934fa73-3c63-42cf-ab8f-5f51ecfe0d24",
+      "resume": true,
+      "cost_usd": 0.18929,
+      "credits": 0.0,
+      "input_tokens": 134589,
+      "output_tokens": 534
+    }
+  ],
+  "findings": [],
+  "modified_existing_tests": [],
+  "branch": null,
+  "stop_reason": null,
+  "goal": "Finish the open items of this pipeline. Source of truth: the Progress tracker and the rest of docs/04-pipeline-plan.md (read it, do not change its design sections). Requirement points:\n1. A spend cap must never stop work: when a session reaches its cap, the run continues automatically (resume the same session), keeps showing the spend, and only stops on a total limit if the Manager set one explicitly. Retry limits still apply.\n2. Learning: every stopped, failed or hand-fixed run proposes a rule without being reported; the Manager still accepts or rejects it.\n3. Visible: one status command, and a notification when a run pauses or ends.\n4. Automatic: an ordinary build or fix request starts the pipeline without /pipeline, in any project where it is installed, with an opt-out.\n5. Plugin: install once, use from any project (docs/05-axon-pipeline-plugin-plan.md).\n6. Copilot: a real run works on Copilot CLI, and from VS Code and VS Code Insiders. Say which steps need a person.\n7. ISS-0038: the story build loop and the flat build loop share one implementation.\nOrder the tasks so that items 7 and 1 come first. Keep each task small enough for one Developer session. Do not put .claude/, .github/ copies, pipeline-checks/, pipeline-runs/ or tools/workspace_checks.py in scope_paths.\n\nThe Manager rejected the first plan (pipeline-runs run 20261225-115824AM-acc854). Fix these; verify every \"blocked\" claim against the code, not against older documents:\nA. The plugin must actually be built and installable, not documented as blocked. docs/05-axon-pipeline-plugin-plan.md is out of date: its phases 1-2 are already done (tools/project_run.py, tools/project_config.py; a `project` target runs the project's own verify commands, see tools/workspace_checks.py). Build a self-contained plugin (skills, agents, hooks, the tools it needs, a local marketplace file) that a person installs with /plugin install and then uses in any git project, for Claude Code, and the matching install for Copilot. Done includes an automated test that installs/builds it into a temporary folder and runs the bundled pipeline with the fake runtime against a temporary project. Only publishing to the shared axon marketplace may be left to a person.\nB. Automatic start must be enforced by a hook the plugin ships (on the user's prompt), with an opt-out, not only written instructions. Say plainly if a surface has no hook support.\nC. Path rules for this repo run: a Developer may only create or edit files under tools/, tests/, pipeline/, docs/, practice-repo/ and .github/ (not workflows). New top-level folders such as plugin/ or .claude-plugin/ are refused, so plugin sources live under pipeline/ or tools/ and a build script writes the bundle to an output folder. Protected files that may not be edited: tools/workspace_checks.py, checksum.py, decide.py, sandbox_profile.py, egress_proxy.py, interpreter.py, project_config.py, sync_runtimes.py, __init__.py, tests/test_hardening*, tests/test_project_checks*, tests/test_sandbox_profile*, tests/support, pyproject.toml, the Reviewer agent files.\nD. The other tasks of the first plan (shared build loop, spend cap, learning, status and notifications) were good; keep them.",
+  "analyzer": {
+    "approved": true,
+    "blockers": [],
+    "notes": [
+      "The prior blocker about main()'s unguarded max_task_usd :.2f formatting at tools/pipeline.py:~1610 is resolved: the story AC, task order=3's AC/assumptions/plan_steps now explicitly require and verify a 'no cap set' fallback, with a dedicated end-to-end test case driving main() itself.",
+      "The previously-noted minor doc inconsistency (docs/05's top-of-file 'Design only' Status line left stale once phases are marked built) is still present in this version but remains a minor note, not a blocker, since no test checks that line and it doesn't affect verifiability."
+    ]
+  },
+  "plan_summary": {
+    "features": 7,
+    "stories": 7,
+    "tasks": 12,
+    "max_task_usd": 25.0
+  }
+}

@@ -1,0 +1,60 @@
+Who is who:
+  🟦 PLANNER   writes the plan
+  🟪 ANALYZER  checks the plan for blockers
+  🟩 DEVELOPER writes the code
+  ⬜ CHECKS    tests, lint and scope (no AI)
+  🟨 REVIEWER  reviews the change
+  🟧 TESTER    runs the change and tries to break it
+  🟫 ADVISOR   proposes a playbook change
+  🟥 MANAGER   you: approve and merge
+[12:29:23] 🟥 MANAGER   run 20261225-122923PM-2b4050 - follow with: tail -f /Users/arog/02-ai/self-improving-agents/pipeline-runs/developer/20261225-122923PM-2b4050/progress.log
+[12:29:24] 🟦 PLANNER   ▶ started - writes the plan
+[12:29:54] 🟦 PLANNER   … still working (30s, limit 40m)
+[12:30:24] 🟦 PLANNER   … still working (1m00s, limit 40m)
+[12:30:54] 🟦 PLANNER   … still working (1m30s, limit 40m)
+[12:31:24] 🟦 PLANNER   … still working (2m00s, limit 40m)
+[12:31:54] 🟦 PLANNER   … still working (2m30s, limit 40m)
+[12:32:24] 🟦 PLANNER   … still working (3m00s, limit 40m)
+[12:32:54] 🟦 PLANNER   … still working (3m30s, limit 40m)
+[12:33:24] 🟦 PLANNER   … still working (4m00s, limit 40m)
+[12:33:54] 🟦 PLANNER   … still working (4m30s, limit 40m)
+[12:34:24] 🟦 PLANNER   … still working (5m00s, limit 40m)
+[12:34:54] 🟦 PLANNER   … still working (5m30s, limit 40m)
+[12:35:24] 🟦 PLANNER   … still working (6m00s, limit 40m)
+[12:35:54] 🟦 PLANNER   … still working (6m30s, limit 40m)
+[12:36:24] 🟦 PLANNER   … still working (7m00s, limit 40m)
+[12:36:54] 🟦 PLANNER   … still working (7m30s, limit 40m)
+[12:37:24] 🟦 PLANNER   … still working (8m00s, limit 40m)
+[12:37:54] 🟦 PLANNER   … still working (8m30s, limit 40m)
+[12:38:24] 🟦 PLANNER   … still working (9m00s, limit 40m)
+[12:38:54] 🟦 PLANNER   … still working (9m30s, limit 40m)
+[12:39:24] 🟦 PLANNER   … still working (10m00s, limit 40m)
+[12:39:54] 🟦 PLANNER   … still working (10m30s, limit 40m)
+[12:40:24] 🟦 PLANNER   … still working (11m00s, limit 40m)
+[12:40:54] 🟦 PLANNER   … still working (11m30s, limit 40m)
+[12:41:24] 🟦 PLANNER   … still working (12m00s, limit 40m)
+[12:41:54] 🟦 PLANNER   … still working (12m30s, limit 40m)
+[12:42:24] 🟦 PLANNER   … still working (13m00s, limit 40m)
+[12:42:54] 🟦 PLANNER   … still working (13m30s, limit 40m)
+[12:43:12] 🟦 PLANNER   ✔ done in 13m48s ($2.58)
+[12:43:12] 🟪 ANALYZER  ▶ started - checks the plan for blockers
+[12:43:42] 🟪 ANALYZER  … still working (30s, limit 40m)
+[12:44:12] 🟪 ANALYZER  … still working (1m00s, limit 40m)
+[12:44:42] 🟪 ANALYZER  … still working (1m30s, limit 40m)
+[12:45:12] 🟪 ANALYZER  … still working (2m00s, limit 40m)
+[12:45:42] 🟪 ANALYZER  … still working (2m30s, limit 40m)
+[12:46:12] 🟪 ANALYZER  … still working (3m00s, limit 40m)
+[12:46:13] 🟪 ANALYZER  ✔ done in 3m00s ($1.39)
+[12:46:13] 🟦 PLANNER   ▶ started - writes the plan
+[12:46:43] 🟦 PLANNER   … still working (30s, limit 40m)
+[12:47:13] 🟦 PLANNER   … still working (1m00s, limit 40m)
+[12:47:43] 🟦 PLANNER   … still working (1m30s, limit 40m)
+[12:48:13] 🟦 PLANNER   … still working (2m00s, limit 40m)
+[12:48:43] 🟦 PLANNER   … still working (2m30s, limit 40m)
+[12:49:13] 🟦 PLANNER   … still working (3m00s, limit 40m)
+[12:49:43] 🟦 PLANNER   … still working (3m30s, limit 40m)
+[12:50:13] 🟦 PLANNER   … still working (4m00s, limit 40m)
+[12:50:16] 🟦 PLANNER   ✔ done in 4m03s ($1.79)
+[12:50:16] 🟪 ANALYZER  ▶ started - checks the plan for blockers
+[12:50:23] 🟪 ANALYZER  ✔ done in 7s ($0.19)
+[12:50:24] 🟥 MANAGER   ⏸ waiting for you: read plan.md, then --continue with --yes/--no
