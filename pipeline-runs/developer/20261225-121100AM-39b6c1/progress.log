@@ -1,0 +1,36 @@
+Who is who:
+  🟦 PLANNER   writes the plan
+  🟪 ANALYZER  checks the plan for blockers
+  🟩 DEVELOPER writes the code
+  ⬜ CHECKS    tests, lint and scope (no AI)
+  🟨 REVIEWER  reviews the change
+  🟧 TESTER    runs the change and tries to break it
+  🟫 ADVISOR   proposes a playbook change
+  🟥 MANAGER   you: approve and merge
+[00:11:00] 🟥 MANAGER   run 20261225-121100AM-39b6c1 - follow with: tail -f /Users/arog/02-ai/self-improving-agents/pipeline-runs/developer/20261225-121100AM-39b6c1/progress.log
+[00:11:00] 🟩 DEVELOPER ▶ started - writes the code
+[00:11:30] 🟩 DEVELOPER … still working (30s, limit 30m)
+[00:12:00] 🟩 DEVELOPER … still working (1m00s, limit 30m)
+[00:12:30] 🟩 DEVELOPER … still working (1m30s, limit 30m)
+[00:13:00] 🟩 DEVELOPER … still working (2m00s, limit 30m)
+[00:13:30] 🟩 DEVELOPER … still working (2m30s, limit 30m)
+[00:14:00] 🟩 DEVELOPER … still working (3m00s, limit 30m)
+[00:14:30] 🟩 DEVELOPER … still working (3m30s, limit 30m)
+[00:15:00] 🟩 DEVELOPER … still working (4m00s, limit 30m)
+[00:15:30] 🟩 DEVELOPER … still working (4m30s, limit 30m)
+[00:16:00] 🟩 DEVELOPER … still working (5m00s, limit 30m)
+[00:16:30] 🟩 DEVELOPER … still working (5m30s, limit 30m)
+[00:17:00] 🟩 DEVELOPER … still working (6m00s, limit 30m)
+[00:17:30] 🟩 DEVELOPER … still working (6m30s, limit 30m)
+[00:18:00] 🟩 DEVELOPER … still working (7m00s, limit 30m)
+[00:18:30] 🟩 DEVELOPER … still working (7m30s, limit 30m)
+[00:19:00] 🟩 DEVELOPER … still working (8m00s, limit 30m)
+[00:19:30] 🟩 DEVELOPER … still working (8m30s, limit 30m)
+[00:20:00] 🟩 DEVELOPER … still working (9m00s, limit 30m)
+[00:20:30] 🟩 DEVELOPER … still working (9m30s, limit 30m)
+[00:21:00] 🟩 DEVELOPER … still working (10m00s, limit 30m)
+[00:21:30] 🟩 DEVELOPER … still working (10m30s, limit 30m)
+[00:22:00] 🟩 DEVELOPER … still working (11m00s, limit 30m)
+[00:22:26] 🟩 DEVELOPER ✖ failed after 11m25s: agent_error (developer): error_max_budget_usd
+[00:22:27] 🟥 MANAGER   partial work saved: /Users/arog/02-ai/self-improving-agents/pipeline-runs/developer/20261225-121100AM-39b6c1/diff.patch
+[00:22:27] 🟥 MANAGER   ■ run stopped: agent_error (developer): error_max_budget_usd

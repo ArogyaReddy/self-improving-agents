@@ -1,0 +1,8 @@
+[
+  {
+    "kind": "script-failure",
+    "message": "agent_error (developer): error_max_budget_usd",
+    "location": "pipeline",
+    "source": "pipeline"
+  }
+]

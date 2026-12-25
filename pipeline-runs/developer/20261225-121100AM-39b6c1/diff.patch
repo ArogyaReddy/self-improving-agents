@@ -1,0 +1,599 @@
+diff --git a/tests/test_report_miss.py b/tests/test_report_miss.py
+new file mode 100644
+index 0000000..fc270bf
+--- /dev/null
++++ b/tests/test_report_miss.py
+@@ -0,0 +1,392 @@
++"""Report a miss on a finished run, then approve or reject the Advisor's one rule (3.6 Run B)."""
++
++from __future__ import annotations
++
++import json
++import shutil
++import tempfile
++import unittest
++from pathlib import Path
++from typing import Any
++from unittest import mock
++
++from tests.support import needs_host
++from tests.test_pipeline import init_mini_repo
++from tests.test_project_run import small_js_repo
++from tests.test_self_change import small_repo
++from tools.pipeline import report_miss, run_pipeline_continue, run_pipeline_start
++from tools.runtimes import FakeRuntimeAdapter, RuntimeStoppedError
++
++OK = {"passed": True, "summary": "ok", "issues": []}
++
++
++def advisor_fn(role: str = "developer", rule: str = "Always double check scope paths.") -> Any:
++    def fn(work_dir: Path) -> dict[str, Any]:
++        return {
++            "summary": "Add a scope double-check",
++            "rationale": "The miss slipped through with no second look at scope.",
++            "role": role,
++            "rule": rule,
++        }
++
++    return fn
++
++
++def note_dev(work: Path, call: int, resume: bool) -> dict[str, Any]:
++    (work / "tools" / "note.py").write_text("X = 1\n", encoding="utf-8")
++    return {"text": "done"}
++
++
++def done_repo_run(tmp: str) -> tuple[Path, dict[str, Any]]:
++    repo = small_repo(tmp)
++    adapter = FakeRuntimeAdapter(developer_fn=note_dev, reviewer_outputs=[OK], tester_outputs=[OK])
++    state = run_pipeline_start(repo, adapter, goal="Add a note.", lite=True, target="repo")
++    assert state["status"] == "DONE", state.get("findings")
++    return repo, state
++
++
++def stopped_repo_run(tmp: str) -> tuple[Path, dict[str, Any]]:
++    repo = small_repo(tmp)
++
++    def protected_dev(work: Path, call: int, resume: bool) -> dict[str, Any]:
++        (work / "conftest.py").write_text("X = 1\n", encoding="utf-8")
++        return {"text": "done"}
++
++    adapter = FakeRuntimeAdapter(developer_fn=protected_dev)
++    state = run_pipeline_start(
++        repo, adapter, goal="Touch a protected file.", lite=True, target="repo"
++    )
++    assert state["status"] == "STOPPED", state
++    return repo, state
++
++
++def done_practice_run(tmp: str) -> tuple[Path, dict[str, Any]]:
++    repo = init_mini_repo(Path(tmp))
++
++    def data_dev(work: Path, call: int, resume: bool) -> dict[str, Any]:
++        data_py = work / "mini_roll" / "data.py"
++        data_py.write_text(data_py.read_text(encoding="utf-8") + "\n", encoding="utf-8")
++        return {"text": "done"}
++
++    adapter = FakeRuntimeAdapter(developer_fn=data_dev, reviewer_outputs=[OK], tester_outputs=[OK])
++    state = run_pipeline_start(repo, adapter, goal="Tweak a knowledge topic.", lite=True)
++    assert state["status"] == "DONE", state.get("findings")
++    return repo, state
++
++
++class ReportMissTests(unittest.TestCase):
++    def test_records_finding_and_pauses_with_a_rule_proposal(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            repo, state = done_repo_run(tmp)
++            with tempfile.TemporaryDirectory() as pr_tmp:
++                pipeline_root = Path(pr_tmp)
++                adapter = FakeRuntimeAdapter(advisor_fn=advisor_fn())
++                result = report_miss(
++                    repo_root=repo,
++                    adapter=adapter,
++                    run_id=state["run_id"],
++                    kind="missed-requirement",
++                    goal="A secret file leaked into the diff.",
++                    pipeline_root=pipeline_root,
++                )
++
++                self.assertEqual(result["status"], "WAITING_FOR_APPROVAL")
++                finding = result["findings"][-1]
++                self.assertEqual(
++                    finding,
++                    {
++                        "kind": "missed-requirement",
++                        "message": "A secret file leaked into the diff.",
++                        "location": "manager-report",
++                        "source": "manager",
++                    },
++                )
++                proposal = result["rule_proposal"]
++                self.assertEqual(proposal["role"], "developer")
++                self.assertEqual(proposal["rule"], "Always double check scope paths.")
++                self.assertTrue(proposal["summary"])
++                self.assertTrue(proposal["rationale"])
++
++                run_dir = repo / "pipeline-runs" / "developer" / state["run_id"]
++                on_disk = json.loads((run_dir / "state.json").read_text(encoding="utf-8"))
++                self.assertEqual(on_disk["status"], "WAITING_FOR_APPROVAL")
++                findings_text = (run_dir / "findings.json").read_text(encoding="utf-8")
++                findings_on_disk = json.loads(findings_text)
++                self.assertIn(finding, findings_on_disk)
++
++    def test_a_stopped_run_can_also_report_a_miss(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            repo, state = stopped_repo_run(tmp)
++            with tempfile.TemporaryDirectory() as pr_tmp:
++                adapter = FakeRuntimeAdapter(advisor_fn=advisor_fn(role="tester"))
++                result = report_miss(
++                    repo_root=repo,
++                    adapter=adapter,
++                    run_id=state["run_id"],
++                    kind="script-failure",
++                    goal="The protected-file stop was never explained to the user.",
++                    pipeline_root=Path(pr_tmp),
++                )
++                self.assertEqual(result["status"], "WAITING_FOR_APPROVAL")
++                self.assertEqual(result["rule_proposal"]["role"], "tester")
++
++    def test_records_finding_and_pauses_for_a_practice_target_run(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            repo, state = done_practice_run(tmp)
++            with tempfile.TemporaryDirectory() as pr_tmp:
++                adapter = FakeRuntimeAdapter(advisor_fn=advisor_fn(role="planner"))
++                result = report_miss(
++                    repo_root=repo,
++                    adapter=adapter,
++                    run_id=state["run_id"],
++                    kind="made-up-answer",
++                    goal="The topic answer referenced a policy that does not exist.",
++                    pipeline_root=Path(pr_tmp),
++                )
++                self.assertEqual(result["status"], "WAITING_FOR_APPROVAL")
++                self.assertEqual(result["rule_proposal"]["role"], "planner")
++
++    @needs_host
++    @unittest.skipUnless(shutil.which("node"), "needs Node")
++    def test_records_finding_for_a_project_target_run_found_under_its_runs_root(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            repo = small_js_repo(tmp)
++            runs_root = Path(tmp) / "runs"
++
++            def patch_lib(work: Path, call: int, resume: bool) -> dict[str, Any]:
++                (work / "lib.js").write_text(
++                    "exports.add = (a, b) => a + b;\n// patched\n", encoding="utf-8"
++                )
++                return {"text": "done"}
++
++            adapter = FakeRuntimeAdapter(
++                developer_fn=patch_lib, reviewer_outputs=[OK], tester_outputs=[OK]
++            )
++            state = run_pipeline_start(
++                repo, adapter, goal="Patch lib.js.", lite=True, target="project",
++                runs_root=runs_root,
++            )
++            self.assertEqual(state["status"], "DONE", state.get("findings"))
++
++            with tempfile.TemporaryDirectory() as pr_tmp:
++                miss_adapter = FakeRuntimeAdapter(advisor_fn=advisor_fn())
++                result = report_miss(
++                    repo_root=repo,
++                    adapter=miss_adapter,
++                    run_id=state["run_id"],
++                    kind="missed-requirement",
++                    goal="The library change had no changelog entry.",
++                    runs_root=runs_root,
++                    pipeline_root=Path(pr_tmp),
++                )
++                self.assertEqual(result["status"], "WAITING_FOR_APPROVAL")
++                self.assertTrue((runs_root / state["run_id"] / "findings.json").is_file())
++
++
++class ContinueRuleProposalTests(unittest.TestCase):
++    def _report(self, repo: Path, run_id: str, pipeline_root: Path) -> dict[str, Any]:
++        adapter = FakeRuntimeAdapter(advisor_fn=advisor_fn())
++        return report_miss(
++            repo_root=repo,
++            adapter=adapter,
++            run_id=run_id,
++            kind="missed-requirement",
++            goal="A secret file leaked into the diff.",
++            pipeline_root=pipeline_root,
++        )
++
++    def test_continue_yes_writes_the_rule_and_restores_the_earlier_status(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            repo, state = done_repo_run(tmp)
++            with tempfile.TemporaryDirectory() as pr_tmp:
++                pipeline_root = Path(pr_tmp)
++                self._report(repo, state["run_id"], pipeline_root)
++
++                result = run_pipeline_continue(
++                    repo_root=repo,
++                    adapter=FakeRuntimeAdapter(),
++                    run_id=state["run_id"],
++                    decision_yes=True,
++                )
++
++                self.assertEqual(result["status"], "DONE")
++                self.assertNotIn("rule_proposal", result)
++                rule_file = pipeline_root / "pipeline" / "rules" / "developer.md"
++                self.assertIn("Always double check scope paths.", rule_file.read_text())
++
++    def test_continue_no_logs_the_rejection_and_writes_no_rule(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            repo, state = done_repo_run(tmp)
++            with tempfile.TemporaryDirectory() as pr_tmp:
++                pipeline_root = Path(pr_tmp)
++                self._report(repo, state["run_id"], pipeline_root)
++
++                result = run_pipeline_continue(
++                    repo_root=repo,
++                    adapter=FakeRuntimeAdapter(),
++                    run_id=state["run_id"],
++                    decision_yes=False,
++                )
++
++                self.assertEqual(result["status"], "DONE")
++                self.assertNotIn("rule_proposal", result)
++                rule_file = pipeline_root / "pipeline" / "rules" / "developer.md"
++                self.assertFalse(rule_file.is_file())
++                rejected = pipeline_root / "pipeline-rejected-changes" / "rules.md"
++                self.assertIn("Always double check scope paths.", rejected.read_text())
++
++    def test_continue_restores_stopped_status_too(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            repo, state = stopped_repo_run(tmp)
++            with tempfile.TemporaryDirectory() as pr_tmp:
++                self._report(repo, state["run_id"], Path(pr_tmp))
++
++                result = run_pipeline_continue(
++                    repo_root=repo,
++                    adapter=FakeRuntimeAdapter(),
++                    run_id=state["run_id"],
++                    decision_yes=True,
++                )
++                self.assertEqual(result["status"], "STOPPED")
++
++    def test_existing_developer_playbook_round_is_dispatched_unchanged(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            repo, state = done_repo_run(tmp)
++            run_dir = repo / "pipeline-runs" / "developer" / state["run_id"]
++            on_disk = json.loads((run_dir / "state.json").read_text(encoding="utf-8"))
++            on_disk["status"] = "WAITING_FOR_APPROVAL"
++            on_disk["improvement_proposal"] = {"summary": "s", "verdict": {}}
++            (run_dir / "state.json").write_text(json.dumps(on_disk), encoding="utf-8")
++
++            with mock.patch(
++                "tools.improve.resume_improvement_checkpoint",
++                return_value={"status": "UPGRADE_COMMITTED"},
++            ) as mocked:
++                result = run_pipeline_continue(
++                    repo_root=repo,
++                    adapter=FakeRuntimeAdapter(),
++                    run_id=state["run_id"],
++                    decision_yes=True,
++                )
++            mocked.assert_called_once()
++            self.assertEqual(result["status"], "UPGRADE_COMMITTED")
++
++
++class ReportMissFailureCaseTests(unittest.TestCase):
++    def test_an_unknown_run_id_stops_before_any_agent_call(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            repo = small_repo(tmp)
++            adapter = FakeRuntimeAdapter(advisor_fn=advisor_fn())
++            with self.assertRaises(FileNotFoundError):
++                report_miss(
++                    repo_root=repo,
++                    adapter=adapter,
++                    run_id="no-such-run",
++                    kind="missed-requirement",
++                    goal="Something was missed.",
++                )
++            self.assertEqual(adapter.calls, [])
++
++    def test_an_invalid_kind_stops_before_any_agent_call(self) -> None:
++        adapter = FakeRuntimeAdapter(advisor_fn=advisor_fn())
++        with self.assertRaises(ValueError):
++            report_miss(
++                repo_root=Path("/does/not/matter"),
++                adapter=adapter,
++                run_id="whatever",
++                kind="not-a-real-kind",
++                goal="Something was missed.",
++            )
++        self.assertEqual(adapter.calls, [])
++
++    def test_an_empty_goal_stops_before_any_agent_call(self) -> None:
++        adapter = FakeRuntimeAdapter(advisor_fn=advisor_fn())
++        with self.assertRaises(ValueError):
++            report_miss(
++                repo_root=Path("/does/not/matter"),
++                adapter=adapter,
++                run_id="whatever",
++                kind="missed-requirement",
++                goal="   ",
++            )
++        self.assertEqual(adapter.calls, [])
++
++    def test_a_running_or_checkpointed_run_refuses_and_keeps_its_status(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            repo = small_repo(tmp)
++            run_dir = repo / "pipeline-runs" / "developer" / "mid-flight"
++            run_dir.mkdir(parents=True)
++            before = {
++                "run_id": "mid-flight",
++                "status": "WAITING_FOR_GO",
++                "findings": [],
++            }
++            (run_dir / "state.json").write_text(json.dumps(before), encoding="utf-8")
++
++            adapter = FakeRuntimeAdapter(advisor_fn=advisor_fn())
++            with self.assertRaises(RuntimeError):
++                report_miss(
++                    repo_root=repo,
++                    adapter=adapter,
++                    run_id="mid-flight",
++                    kind="missed-requirement",
++                    goal="Something was missed.",
++                )
++            self.assertEqual(adapter.calls, [])
++            after = json.loads((run_dir / "state.json").read_text(encoding="utf-8"))
++            self.assertEqual(after, before)
++
++    def test_advisor_failure_keeps_the_finding_and_the_runs_status(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            repo, state = done_repo_run(tmp)
++
++            def failing_advisor(work_dir: Path) -> dict[str, Any]:
++                raise RuntimeStoppedError("timeout: advisor exceeded its budget")
++
++            with tempfile.TemporaryDirectory() as pr_tmp:
++                adapter = FakeRuntimeAdapter(advisor_fn=failing_advisor)
++                result = report_miss(
++                    repo_root=repo,
++                    adapter=adapter,
++                    run_id=state["run_id"],
++                    kind="missed-requirement",
++                    goal="A secret file leaked into the diff.",
++                    pipeline_root=Path(pr_tmp),
++                )
++
++                self.assertEqual(result["status"], "DONE")
++                self.assertNotIn("rule_proposal", result)
++                self.assertEqual(
++                    result["findings"][-1]["message"], "A secret file leaked into the diff."
++                )
++
++    def test_an_invalid_rule_from_the_advisor_keeps_the_finding_and_the_runs_status(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            repo, state = done_repo_run(tmp)
++
++            def bad_role_advisor(work_dir: Path) -> dict[str, Any]:
++                return {
++                    "summary": "s",
++                    "rationale": "r",
++                    "role": "reviewer",  # not an allowed rule role
++                    "rule": "Some rule.",
++                }
++
++            with tempfile.TemporaryDirectory() as pr_tmp:
++                adapter = FakeRuntimeAdapter(advisor_fn=bad_role_advisor)
++                result = report_miss(
++                    repo_root=repo,
++                    adapter=adapter,
++                    run_id=state["run_id"],
++                    kind="missed-requirement",
++                    goal="A secret file leaked into the diff.",
++                    pipeline_root=Path(pr_tmp),
++                )
++
++                self.assertEqual(result["status"], "DONE")
++                self.assertNotIn("rule_proposal", result)
++                self.assertEqual(len(result["findings"]), 1)
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/tools/pipeline.py b/tools/pipeline.py
+index 71ee60c..8e7c004 100644
+--- a/tools/pipeline.py
++++ b/tools/pipeline.py
+@@ -27,6 +27,7 @@ if __name__ == "__main__":
+     ensure_supported_python()
+ 
+ from tools import progress
++from tools.learn import approve_rule, propose_rule, reject_rule
+ from tools.progress import run_agent
+ from tools.project_run import project_runs_root, validate_project_target
+ from tools.prompts import developer_prompt, planner_prompt, reviewer_prompt, tester_prompt
+@@ -43,7 +44,9 @@ from tools.runtimes import (
+ from tools.schemas import (
+     ANALYZER_SCHEMA,
+     CHECKER_SCHEMA,
++    ISSUE_KINDS,
+     PLANNER_SCHEMA,
++    SchemaValidationError,
+     validate_analyzer_output,
+     validate_checker_output,
+     validate_task_plan,
+@@ -577,6 +580,9 @@ def run_pipeline_continue(
+             resume_diff=(run_dir / "diff.patch").read_bytes().decode("utf-8", "surrogateescape"),
+         )
+ 
++    if status == "WAITING_FOR_APPROVAL" and "rule_proposal" in state:
++        return _resume_rule_checkpoint(run_dir, state, decision_yes)
++
+     if status in {"WAITING_FOR_LOCK", "WAITING_FOR_APPROVAL"}:
+         from tools.improve import resume_improvement_checkpoint
+ 
+@@ -591,6 +597,89 @@ def run_pipeline_continue(
+     raise RuntimeError(f"Run {run_id} is in status '{status}' and is not awaiting --continue.")
+ 
+ 
++def report_miss(
++    repo_root: Path,
++    adapter: Any,
++    run_id: str,
++    kind: str,
++    goal: str,
++    runs_root: Path | None = None,
++    pipeline_root: Path | None = None,
++) -> dict[str, Any]:
++    """Record a Manager-reported miss on a finished run, then ask the Advisor for one rule.
++
++    `pipeline_root` is this pipeline's own repo (ROOT), where its agent rules live, whether the
++    run itself targeted practice, repo or an external --project.
++    """
++    if kind not in ISSUE_KINDS:
++        raise ValueError(f"--kind must be one of {ISSUE_KINDS}, got {kind!r}")
++    if not goal or not goal.strip():
++        raise ValueError('--report-miss requires a non-empty --goal "<what was missed>"')
++
++    repo_root = repo_root.resolve()
++    pipeline_root = (pipeline_root or ROOT).resolve()
++    runs_dir = runs_root or (repo_root / "pipeline-runs" / "developer")
++    run_dir = runs_dir / run_id
++    state_file = run_dir / "state.json"
++    if not state_file.is_file():
++        raise FileNotFoundError(f"Unknown run_id '{run_id}' (missing {state_file})")
++
++    state = json.loads(state_file.read_text(encoding="utf-8"))
++    status = state.get("status")
++    if status not in {"DONE", "STOPPED"}:
++        raise RuntimeError(
++            f"Run {run_id} is '{status}': only a DONE or STOPPED run can report a miss "
++            "(finish it or --continue it first)"
++        )
++
++    _show_status_in(run_dir)
++    message = goal.strip()
++    finding = {"kind": kind, "message": message, "location": "manager-report", "source": "manager"}
++    state.setdefault("findings", []).append(finding)
++    save_run_state(run_dir, state)
++    progress.say("manager", f"miss recorded ({kind}): {message}")
++
++    task_plan = json.loads((run_dir / "task.json").read_text(encoding="utf-8"))
++    adapter.external_project = False  # the Advisor rule is about this repo's own agents
++    try:
++        proposal = propose_rule(pipeline_root, adapter, message, task_plan)
++    except (RuntimeStoppedError, SchemaValidationError, AssertionError) as exc:
++        progress.say("manager", f"✖ no rule proposed, finding kept: {exc}")
++        return state
++
++    state["rule_proposal"] = proposal
++    state["rule_previous_status"] = status
++    state["rule_pipeline_root"] = str(pipeline_root)
++    state["status"] = "WAITING_FOR_APPROVAL"
++    save_run_state(run_dir, state)
++    progress.say(
++        "manager",
++        f"⏸ waiting for you: {proposal['role']} rule - {proposal['summary']}",
++    )
++    return state
++
++
++def _resume_rule_checkpoint(
++    run_dir: Path, state: dict[str, Any], decision_yes: bool
++) -> dict[str, Any]:
++    """Handle `--continue <run_id> --yes|--no` for a reported-miss rule proposal."""
++    proposal = state.pop("rule_proposal")
++    pipeline_root = Path(state.pop("rule_pipeline_root"))
++    state["status"] = state.pop("rule_previous_status")
++    if decision_yes:
++        approve_rule(pipeline_root, proposal["role"], proposal["rule"])
++        progress.say(
++            "manager",
++            "rule added: commit pipeline/rules/"
++            f"{proposal['role']}.md to keep it",
++        )
++    else:
++        reject_rule(pipeline_root, proposal["role"], proposal["rule"])
++        progress.say("manager", "rule rejected and logged, nothing written to pipeline/rules/")
++    save_run_state(run_dir, state)
++    return state
++
++
+ def _execute_build_phase(
+     repo_root: Path,
+     run_dir: Path,
+@@ -868,11 +957,27 @@ def main() -> int:
+         default=None,
+         help="Run against this external git repository instead of --target.",
+     )
+-    parser.add_argument("--goal", default=None, help="Task goal text for planned mode.")
++    parser.add_argument(
++        "--goal",
++        default=None,
++        help="Task goal text for planned mode, or the miss text for --report-miss.",
++    )
+     parser.add_argument("--task", type=Path, default=None, help="Path to task JSON file.")
+     parser.add_argument(
+         "--continue", dest="continue_run_id", default=None, help="Run ID to resume."
+     )
++    parser.add_argument(
++        "--report-miss",
++        dest="report_miss_run_id",
++        default=None,
++        help="Run ID to record a miss found after it finished (with --kind and --goal).",
++    )
++    parser.add_argument(
++        "--kind",
++        choices=list(ISSUE_KINDS),
++        default=None,
++        help="Issue kind for --report-miss.",
++    )
+     decision = parser.add_mutually_exclusive_group()
+     decision.add_argument("--yes", action="store_true", help="Approve Manager checkpoint.")
+     decision.add_argument("--no", action="store_true", help="Reject/stop at Manager checkpoint.")
+@@ -887,7 +992,10 @@ def main() -> int:
+     args = parser.parse_args()
+ 
+     session_usd, task_usd = default_limits(
+-        planned=bool(args.full or args.quick or args.task or args.continue_run_id)
++        planned=bool(
++            args.full or args.quick or args.task or args.continue_run_id
++            or args.report_miss_run_id
++        )
+     )
+     if args.session_budget_usd is None:
+         args.session_budget_usd = session_usd
+@@ -901,6 +1009,37 @@ def main() -> int:
+     runs_root = project_runs_root(project_root) if project_root else None
+     runs_dir = runs_root or (ROOT / "pipeline-runs" / "developer")
+ 
++    if args.report_miss_run_id:
++        if args.continue_run_id:
++            parser.error("--report-miss cannot be combined with --continue")
++        if not args.kind:
++            parser.error("--report-miss requires --kind <issue kind>")
++        if not args.goal or not args.goal.strip():
++            parser.error('--report-miss requires --goal "<what was missed>"')
++        adapter = build_adapter(args.runtime, args.model, args.session_budget_usd)
++        adapter.timeout_sec = args.session_timeout_sec
++        result = report_miss(
++            repo_root=repo_root,
++            adapter=adapter,
++            run_id=args.report_miss_run_id,
++            kind=args.kind,
++            goal=args.goal,
++            runs_root=runs_root,
++        )
++        print(f"Run ID:  {result['run_id']}")
++        print(f"Status:  {result['status']}")
++        if result["status"] == "WAITING_FOR_APPROVAL" and result.get("rule_proposal"):
++            rp = result["rule_proposal"]
++            print(f"Role:     {rp['role']}")
++            print(f"Rule:     {rp['rule']}")
++            print(f"Summary:  {rp['summary']}")
++            print(f"Rationale: {rp['rationale']}")
++            print(
++                "Next:    python3 tools/pipeline.py --continue "
++                f"{result['run_id']} --yes   (or --no)"
++            )
++        return 0
++
+     if args.continue_run_id:
+         if not args.yes and not args.no:
+             parser.error("--continue requires either --yes or --no")
