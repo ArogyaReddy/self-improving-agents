@@ -132,6 +132,28 @@ Measured, one run each: a skill-documentation change went from $1.07 to $0.10, a
 
 **Consequence:** the improvement loop now learns only from `--full` and `--quick` runs.
 
+### 3.6 Catching misses and learning from them
+
+Added after the `--project` work: an approved plan shipped a file leak that the Reviewer passed, the Tester never ran and the Advisor learned nothing. Built as two pipeline runs.
+
+**Run A - catch more before the Manager sees it**
+
+| Role | Change | Done when |
+|---|---|---|
+| Planner | Every plan lists failure cases (bad input, unsafe files, errors) as acceptance criteria that start with `Failure case:` | The Planner instructions require it for every target |
+| Analyzer | Reports missing requirements as blockers, including a plan with no failure case for a risk the change has | The Analyzer instructions list it as a blocker kind |
+| Tester | Runs on every change, for every target, after the Reviewer passes. With no web page it runs the changed code and tries to break it on a throwaway copy | A run with no web change calls the Tester, and a failing Tester verdict goes back to the Developer |
+
+**Run B - learn from every miss**
+
+| Role | Change | Done when |
+|---|---|---|
+| Manager | `tools/pipeline.py --report-miss <run-id> --kind <issue kind> --goal "<what was missed>"` records a miss found after a run, for any target | The miss is stored with the run as a finding |
+| Advisor | After a reported miss, proposes one short rule for the Planner, Analyzer, Developer or Tester, and pauses | The run is `WAITING_FOR_APPROVAL` with the rule and its reason |
+| Manager | `--continue <run-id> --yes` adds the rule to `pipeline/rules/<role>.md`; `--no` records it in `pipeline-rejected-changes/` | Later sessions of that role receive accepted rules; rejected ones do not come back |
+
+Limits: these rules are approved by the Manager only, with no benchmark replay (there is no benchmark for the Planner, Analyzer or Tester). The benchmarked Developer playbook loop in 3.3 is unchanged. The Reviewer file stays locked and gets no rules. Cost and time per run go up, because the Tester now always runs.
+
 ## 4. Pipeline
 
 Plain Python scripts control the order, retries and records. They use no tokens. Each agent is a CLI session of the chosen runtime (section 4.1): new with `claude -p` or `copilot -p`, fixes by resuming that session.

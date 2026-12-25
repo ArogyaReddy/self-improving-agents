@@ -222,6 +222,59 @@ nav.toc{background:#f6f8fa;border:1px solid #d0d7de;border-radius:6px;padding:.6
 <p><code>--goal</code> alone runs Developer, the free script checks and Reviewer, with no plan and no GO. The Developer starts on Haiku at low effort and moves to the default model after a failed check; the Reviewer runs at low effort unless the change is risky (pipeline core, data, more than 5 files) or a check has failed. The Tester runs only when a web page changes. <code>docs/</code> is left out of repo workspaces unless the goal names it. <code>--full</code> gives the planned flow. Lite runs do not count toward the Advisor trigger, because the playbook is measured on the default model. The Haiku start applies to Claude only.</p>
 <p>Measured, one run each: a skill-documentation change went from $1.07 to $0.10, and the run-ID change from $2.28 to $0.19. Planner alone had cost $0.42, which is why it is no longer a default step.</p>
 <p><strong>Consequence:</strong> the improvement loop now learns only from <code>--full</code> and <code>--quick</code> runs.</p>
+<h3>3.6 Catching misses and learning from them</h3>
+<p>Added after the <code>--project</code> work: an approved plan shipped a file leak that the Reviewer passed, the Tester never ran and the Advisor learned nothing. Built as two pipeline runs.</p>
+<p><strong>Run A - catch more before the Manager sees it</strong></p>
+<table>
+<thead>
+<tr>
+<th>Role</th>
+<th>Change</th>
+<th>Done when</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Planner</td>
+<td>Every plan lists failure cases (bad input, unsafe files, errors) as acceptance criteria that start with <code>Failure case:</code></td>
+<td>The Planner instructions require it for every target</td>
+</tr>
+<tr>
+<td>Analyzer</td>
+<td>Reports missing requirements as blockers, including a plan with no failure case for a risk the change has</td>
+<td>The Analyzer instructions list it as a blocker kind</td>
+</tr>
+<tr>
+<td>Tester</td>
+<td>Runs on every change, for every target, after the Reviewer passes. With no web page it runs the changed code and tries to break it on a throwaway copy</td>
+<td>A run with no web change calls the Tester, and a failing Tester verdict goes back to the Developer</td>
+</tr>
+</tbody></table>
+<p><strong>Run B - learn from every miss</strong></p>
+<table>
+<thead>
+<tr>
+<th>Role</th>
+<th>Change</th>
+<th>Done when</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Manager</td>
+<td><code>tools/pipeline.py --report-miss &lt;run-id&gt; --kind &lt;issue kind&gt; --goal &quot;&lt;what was missed&gt;&quot;</code> records a miss found after a run, for any target</td>
+<td>The miss is stored with the run as a finding</td>
+</tr>
+<tr>
+<td>Advisor</td>
+<td>After a reported miss, proposes one short rule for the Planner, Analyzer, Developer or Tester, and pauses</td>
+<td>The run is <code>WAITING_FOR_APPROVAL</code> with the rule and its reason</td>
+</tr>
+<tr>
+<td>Manager</td>
+<td><code>--continue &lt;run-id&gt; --yes</code> adds the rule to <code>pipeline/rules/&lt;role&gt;.md</code>; <code>--no</code> records it in <code>pipeline-rejected-changes/</code></td>
+<td>Later sessions of that role receive accepted rules; rejected ones do not come back</td>
+</tr>
+</tbody></table>
+<p>Limits: these rules are approved by the Manager only, with no benchmark replay (there is no benchmark for the Planner, Analyzer or Tester). The benchmarked Developer playbook loop in 3.3 is unchanged. The Reviewer file stays locked and gets no rules. Cost and time per run go up, because the Tester now always runs.</p>
 <h2 id="4-pipeline">4. Pipeline</h2>
 <p>Plain Python scripts control the order, retries and records. They use no tokens. Each agent is a CLI session of the chosen runtime (section 4.1): new with <code>claude -p</code> or <code>copilot -p</code>, fixes by resuming that session.</p>
 <table>
