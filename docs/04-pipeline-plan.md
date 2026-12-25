@@ -16,7 +16,7 @@ Agents that do software work (feature, fix, enhancement, automation, idea), chec
 | Analyzer | Finds blockers in the plan | `--full` runs | New, resumed once to re-check its blockers | Nothing |
 | Developer | Does the work, fixes reported issues | Every task | One per task, resumed for fixes | Code |
 | Reviewer | Reviews the change against the criteria. In replay it grades blind: it is not told old or new | Every task | New every time | Nothing |
-| Tester | Uses the running app as a real user would | `--full` and `--quick` runs; lite runs only when a web page changes | New every time | Nothing |
+| Tester | Uses the running app as a real user would | Every task, after the Reviewer passes | New every time | Nothing |
 | Advisor | Proposes one change to the Developer's instructions | After repeated issues | New | A copy of `SKILL.md` |
 | Manager (you) | Write or approve the criteria, merge the result, yes or no on a change | - | - | Approval |
 
@@ -55,7 +55,7 @@ flowchart TB
   S -->|no| F
   S -->|yes| R{"Reviewer, on a copy: issues?"}
   R -->|yes| F["Same Developer session fixes (max 3)"]
-  R -->|no| Q{"Tester, on a copy: issues? (lite: web page changes only)"}
+  R -->|no| Q{"Tester, on a copy: issues?"}
   Q -->|yes| F
   F --> S
   F -->|3 tries used| Z
@@ -126,7 +126,7 @@ By default agents see only `practice-repo/`. `--target repo` lets them change th
 
 ### 3.5 Cost: lite runs are the default
 
-`--goal` alone runs Developer, the free script checks and Reviewer, with no plan and no GO. The Developer starts on Haiku at low effort and moves to the default model after a failed check; the Reviewer runs at low effort unless the change is risky (pipeline core, data, more than 5 files) or a check has failed. The Tester runs only when a web page changes. `docs/` is left out of repo workspaces unless the goal names it. `--full` gives the planned flow. Lite runs do not count toward the Advisor trigger, because the playbook is measured on the default model. The Haiku start applies to Claude only.
+`--goal` alone runs Developer, the free script checks and Reviewer, with no plan and no GO. The Developer starts on Haiku at low effort and moves to the default model after a failed check; the Reviewer runs at low effort unless the change is risky (pipeline core, data, more than 5 files) or a check has failed. The Tester runs after the Reviewer passes, for every change. `docs/` is left out of repo workspaces unless the goal names it. `--full` gives the planned flow. Lite runs do not count toward the Advisor trigger, because the playbook is measured on the default model. The Haiku start applies to Claude only.
 
 Measured, one run each: a skill-documentation change went from $1.07 to $0.10, and the run-ID change from $2.28 to $0.19. Planner alone had cost $0.42, which is why it is no longer a default step.
 
@@ -239,7 +239,7 @@ A **session** is a new agent with a fresh memory. A **call** is each time an age
 | Each fix try: Developer resumed, new Reviewer, new Tester | 2 | 3 |
 | **Default worst case:** 5 + plan fix + 3 fix tries | 5 + 0 + 6 = **11** | 5 + 2 + 9 = **16** |
 | `--quick`, passes first time: Developer, Reviewer, Tester | 3 | 3 |
-| **Lite, passes first time:** Developer, Reviewer (plus Tester for a web page change) | 2 (3) | 2 (3) |
+| **Lite, passes first time:** Developer, Reviewer, Tester | 3 | 3 |
 | **Quick worst case:** 3 + 3 fix tries | 3 + 6 = **9** | 3 + 9 = **12** |
 
 - A fix try that stops at the Reviewer skips the Tester, so it costs less.

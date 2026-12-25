@@ -550,6 +550,7 @@ class FakeRuntimeAdapter:
         developer_fn: Callable[[Path, int, bool], dict[str, Any]] | None = None,
         reviewer_outputs: list[dict[str, Any]] | None = None,
         tester_outputs: list[dict[str, Any]] | None = None,
+        tester_fn: Callable[[Path, int, bool], dict[str, Any]] | None = None,
         advisor_fn: Callable[[Path], dict[str, Any]] | None = None,
         model: str = "fake-model-1.0",
     ) -> None:
@@ -560,10 +561,12 @@ class FakeRuntimeAdapter:
             "tester": list(tester_outputs or []),
         }
         self.developer_fn = developer_fn
+        self.tester_fn = tester_fn
         self.advisor_fn = advisor_fn
         self.model = model
         self.calls: list[dict[str, Any]] = []
         self._dev_count = 0
+        self._test_count = 0
 
     def get_cli_version(self) -> str:
         return "fake-cli-1.0"
@@ -609,6 +612,10 @@ class FakeRuntimeAdapter:
                 structured = validator(candidate) if validator else candidate
                 raw_text = json.dumps(structured)
         else:
+            if role == "tester":
+                self._test_count += 1
+                if self.tester_fn is not None:
+                    self.tester_fn(work_dir, self._test_count, resume)
             queue = self.queues.get(role) or []
             if not queue:
                 raise RuntimeStoppedError(f"FakeRuntimeAdapter ran out of outputs for {role}")

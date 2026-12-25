@@ -42,12 +42,14 @@ def note(work: Path, rel: str = "tools/note.py") -> None:
 
 
 class LiteTests(unittest.TestCase):
-    def test_only_developer_and_reviewer_run_and_nothing_waits(self) -> None:
+    def test_developer_reviewer_and_tester_run_and_nothing_waits(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo = small_repo(tmp)
             state, adapter, _ = lite(repo, note)
             self.assertEqual(state["status"], "DONE", state["findings"])
-            self.assertEqual([c["role"] for c in adapter.calls], ["developer", "reviewer"])
+            self.assertEqual(
+                [c["role"] for c in adapter.calls], ["developer", "reviewer", "tester"]
+            )
             self.assertEqual(adapter.calls[0]["model"], LITE_DEVELOPER_MODEL)
             self.assertEqual(adapter.calls[0]["effort"], "low")
             self.assertEqual(adapter.calls[1]["effort"], "low")
@@ -74,7 +76,12 @@ class LiteTests(unittest.TestCase):
             _, adapter, _ = lite(small_repo(tmp), lambda w: note(w, "tools/runtimes.py"))
             self.assertIsNone(adapter.calls[1]["effort"])
 
-    def test_tester_runs_only_when_a_web_page_changes(self) -> None:
+    def test_tester_runs_even_when_no_web_page_changes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            _, adapter, _ = lite(small_repo(tmp), note)
+            self.assertIn("tester", [c["role"] for c in adapter.calls])
+
+    def test_tester_runs_when_a_web_page_changes_too(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
 
             def page(work: Path) -> None:

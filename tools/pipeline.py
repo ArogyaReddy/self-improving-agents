@@ -692,37 +692,34 @@ def _execute_build_phase(
                     save_run_state(run_dir, state)
                     continue
 
-                # 3. Tester on a fresh throwaway copy, only when a web page is involved
-                if target != "project" and (
-                    task_plan["ui_check_required"] or changes_web_page(changed)
-                ):
-                    test_work = tmp_root / f"test_work_{attempt}"
-                    materialize_throwaway_copy(base_practice, last_diff, test_work)
-                    try:
-                        t_res = run_agent(
+                # 3. Tester on a fresh throwaway copy, for every change
+                test_work = tmp_root / f"test_work_{attempt}"
+                materialize_throwaway_copy(base_practice, last_diff, test_work)
+                try:
+                    t_res = run_agent(
                 adapter,
-                            role="tester",
-                            prompt=tester_prompt(task_plan, target),
-                            work_dir=test_work,
-                            session_meta_dir=meta_dir / f"tester_{attempt}",
-                            resume=False,
-                            json_schema=CHECKER_SCHEMA,
-                            validator=validate_checker_output,
-                            extra_deny_paths=[dev_work],
-                        )
-                    finally:
-                        adapter.cleanup_session_transcript(test_work)
-                        shutil.rmtree(test_work, ignore_errors=True)
+                        role="tester",
+                        prompt=tester_prompt(task_plan, target),
+                        work_dir=test_work,
+                        session_meta_dir=meta_dir / f"tester_{attempt}",
+                        resume=False,
+                        json_schema=CHECKER_SCHEMA,
+                        validator=validate_checker_output,
+                        extra_deny_paths=[dev_work],
+                    )
+                finally:
+                    adapter.cleanup_session_transcript(test_work)
+                    shutil.rmtree(test_work, ignore_errors=True)
 
-                    _record_call(run_dir, state, t_res, max_task_usd)
-                    assert t_res.structured is not None
-                    if not t_res.structured["passed"]:
-                        t_issues = t_res.structured["issues"]
-                        for iss in t_issues:
-                            state["findings"].append({**iss, "try": attempt, "source": "tester"})
-                        feedback_Issues = t_issues
-                        save_run_state(run_dir, state)
-                        continue
+                _record_call(run_dir, state, t_res, max_task_usd)
+                assert t_res.structured is not None
+                if not t_res.structured["passed"]:
+                    t_issues = t_res.structured["issues"]
+                    for iss in t_issues:
+                        state["findings"].append({**iss, "try": attempt, "source": "tester"})
+                    feedback_Issues = t_issues
+                    save_run_state(run_dir, state)
+                    continue
 
                 if lite:  # record what was built, so the run can become a past task
                     task_plan["scope_paths"] = changed

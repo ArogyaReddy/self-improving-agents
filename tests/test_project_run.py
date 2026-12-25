@@ -85,7 +85,9 @@ class LiteProjectRunTests(unittest.TestCase):
             before = snapshot(repo)
             runs_root = Path(tmp) / "home" / "runs"
 
-            adapter = FakeRuntimeAdapter(developer_fn=developer_patches_lib, reviewer_outputs=[OK])
+            adapter = FakeRuntimeAdapter(
+                developer_fn=developer_patches_lib, reviewer_outputs=[OK], tester_outputs=[OK]
+            )
             state = run_pipeline_start(
                 repo,
                 adapter,
@@ -110,7 +112,9 @@ class LiteProjectRunTests(unittest.TestCase):
             repo = small_js_repo(tmp)
             runs_root = Path(tmp) / "home" / "runs"
 
-            adapter = FakeRuntimeAdapter(developer_fn=developer_patches_lib, reviewer_outputs=[OK])
+            adapter = FakeRuntimeAdapter(
+                developer_fn=developer_patches_lib, reviewer_outputs=[OK], tester_outputs=[OK]
+            )
             state = run_pipeline_start(
                 repo,
                 adapter,
@@ -198,7 +202,9 @@ class ProjectFixAttemptTests(unittest.TestCase):
             return {"text": "done"}
 
         with tempfile.TemporaryDirectory() as tmp:
-            adapter = FakeRuntimeAdapter(developer_fn=break_then_fix, reviewer_outputs=[OK])
+            adapter = FakeRuntimeAdapter(
+                developer_fn=break_then_fix, reviewer_outputs=[OK], tester_outputs=[OK]
+            )
             state = run_pipeline_start(
                 small_js_repo(tmp), adapter, goal="g", lite=True, target="project",
                 runs_root=Path(tmp) / "runs",
@@ -233,6 +239,7 @@ class FullProjectRunTests(unittest.TestCase):
                 analyzer_outputs=[{"approved": True, "blockers": [], "notes": []}],
                 developer_fn=developer_patches_lib,
                 reviewer_outputs=[OK],
+                tester_outputs=[OK],
             )
 
             paused = run_pipeline_start(
@@ -257,7 +264,7 @@ class FullProjectRunTests(unittest.TestCase):
             self.assertEqual(done["status"], "DONE", done.get("findings"))
             self.assertEqual(
                 [c["role"] for c in adapter.calls],
-                ["planner", "analyzer", "developer", "reviewer"],
+                ["planner", "analyzer", "developer", "reviewer", "tester"],
             )
             branch = done["branch"]
             self.assertEqual(branch, f"task/{run_id}")

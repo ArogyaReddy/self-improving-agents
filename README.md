@@ -24,7 +24,7 @@ flowchart LR
   S -->|no| D
   S -->|yes| R{Reviewer}
   R -->|issues| D
-  R -->|ok| T{"Tester<br/>(web page changes)"}
+  R -->|ok| T{"Tester<br/>(every change)"}
   T -->|issues| D
   T -->|ok| B["task/run-id branch<br/>you merge it"]
 ```
@@ -33,7 +33,7 @@ The diagram shows the default **lite** run. Each agent is a separate, sandboxed 
 
 | Run | What happens | Use it for |
 |---|---|---|
-| `--goal "..."` (lite, default) | Developer on a cheap model, script checks, Reviewer. No plan, no approval | Small, clear changes |
+| `--goal "..."` (lite, default) | Developer on a cheap model, script checks, Reviewer, Tester. No plan, no approval | Small, clear changes |
 | `--full --goal "..."` | Planner and Analyzer first, then **your GO**, then Developer, Reviewer, Tester | Unclear or risky changes |
 | `--quick --task file.json` | Your own task file, no planning | Exact acceptance criteria |
 
@@ -62,7 +62,7 @@ Only `--full` and `--quick` runs count toward the trigger, because lite runs sta
 | **Analyzer** | Finds blockers in the plan | `--full` |
 | **Developer** | Writes the code, following [its playbook](pipeline/skills/developer-playbook/SKILL.md) | Every run |
 | **Reviewer** *(locked, read-only)* | Checks the change; grades blind in replay | Every run |
-| **Tester** | Uses the running app like a real user | `--full`, `--quick`; lite only for web page changes |
+| **Tester** | Uses the running app like a real user | Every run, after the Reviewer passes |
 | **Advisor** | Proposes one playbook change | When the trigger fires |
 | **You** | Give GO, merge branches, lock benchmark cases, approve playbook changes | |
 

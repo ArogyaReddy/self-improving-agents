@@ -29,7 +29,9 @@ def patch_lib(work: Path, call: int, resume: bool) -> dict[str, Any]:
 
 
 def run(repo: Path, tmp: str, developer=patch_lib) -> dict[str, Any]:
-    adapter = FakeRuntimeAdapter(developer_fn=developer, reviewer_outputs=[OK] * 3)
+    adapter = FakeRuntimeAdapter(
+        developer_fn=developer, reviewer_outputs=[OK] * 3, tester_outputs=[OK] * 3
+    )
     return run_pipeline_start(
         repo, adapter, goal="g", lite=True, target="project", runs_root=Path(tmp) / "runs"
     )

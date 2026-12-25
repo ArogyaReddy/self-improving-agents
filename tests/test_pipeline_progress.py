@@ -40,6 +40,7 @@ def adapter() -> FakeRuntimeAdapter:
         analyzer_outputs=[{"approved": True, "blockers": [], "notes": []}],
         developer_fn=add_note,
         reviewer_outputs=[ok],
+        tester_outputs=[ok],
     )
 
 
@@ -55,7 +56,8 @@ class ProgressTests(unittest.TestCase):
             self.assertEqual(done["status"], "DONE")
             lines = err.getvalue().splitlines()
             steps = [line.split()[2].lower() for line in lines if "▶ started" in line]
-            self.assertEqual(steps, ["planner", "analyzer", "developer", "checks", "reviewer"])
+            expected = ["planner", "analyzer", "developer", "checks", "reviewer", "tester"]
+            self.assertEqual(steps, expected)
 
     def test_interrupted_continue_keeps_the_cost_and_can_be_run_again(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

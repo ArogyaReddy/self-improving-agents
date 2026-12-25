@@ -26,7 +26,7 @@ ROLES = {
     "developer": Role("🟩", "32", "writes the code"),
     "checks": Role("⬜", "37", "tests, lint and scope (no AI)"),
     "reviewer": Role("🟨", "33", "reviews the change"),
-    "tester": Role("🟧", "38;5;208", "tries the web page"),
+    "tester": Role("🟧", "38;5;208", "runs the change and tries to break it"),
     "advisor": Role("🟫", "38;5;130", "proposes a playbook change"),
     "manager": Role("🟥", "31", "you: approve and merge"),
 }

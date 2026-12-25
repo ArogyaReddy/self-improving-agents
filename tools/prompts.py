@@ -94,6 +94,12 @@ def tester_prompt(task_plan: dict[str, Any], target: str = "practice") -> str:
             f"acceptance criterion. Do NOT edit any workspace files:\n\n"
             f"{_spec(task_plan)}"
         )
+    if target == "project":
+        return (
+            f"{PROJECT_CONTEXT} There is no web app to start. Run the project's own configured "
+            "verify commands and tests against every acceptance criterion. Do NOT edit any "
+            f"workspace files:\n\n{_spec(task_plan)}"
+        )
     return (
         "Exercise the running Mini-ROLL application in this throwaway workspace as a real user "
         "against every acceptance criterion (start `python -m mini_roll.server --port "
