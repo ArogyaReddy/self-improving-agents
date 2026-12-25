@@ -1,0 +1,238 @@
+diff --git a/docs/05-axon-pipeline-plugin-plan.md b/docs/05-axon-pipeline-plugin-plan.md
+new file mode 100644
+index 0000000..76103ba
+--- /dev/null
++++ b/docs/05-axon-pipeline-plugin-plan.md
+@@ -0,0 +1,175 @@
++# 05 Plan: axon-pipeline, a reusable Claude Code plugin
++
++Status: **Proposed.** Documentation only. No code changes are described as done here.
++
++## 1. Goal
++
++Turn this pipeline into a Claude Code plugin named `axon-pipeline` that runs unattended on other repositories, not only on the Mini-ROLL practice app. It keeps the seven roles: Planner, Analyzer, Developer, Reviewer, Tester, Advisor and Manager.
++
++Decisions already made by the Manager:
++
++- **One tool, several machines.** Personal Macs use a Claude subscription. The work Mac uses Claude Code on AWS Bedrock.
++- **Target repositories** are TypeScript and Python. They use AWS, Aurora DSQL, GraphQL, CloudWatch, OpenAPI actions, conversation/event services, Arize and a local LLM.
++- **Distribution.** The plugin lives in a separate marketplace repo named `axon`, beside existing plugins that provide `plan`, `tdd`, `verify`, `reviewer` and `verifier` skills and hooks.
++- **Per-target config.** Each target repo has `.axon/config.json` holding its verify commands.
++- **Per-project state.** Run records, benchmarks and playbooks stay under `~/.axon/pipeline/<project>/` on the machine where they were made. They are not shared between machines by default.
++
++## 2. Current state (what exists in this repo)
++
++- Roles are defined as Claude Code agents in `pipeline/agents/*.md` and skills in `pipeline/skills/{pipeline,developer-playbook}/SKILL.md`. The copies under `.claude/` and `.github/` are generated from `pipeline/` and must not be edited by hand.
++- The orchestrator is `tools/pipeline.py`. Prompt assembly is in `tools/prompts.py`. Schemas are in `tools/schemas.py`.
++- Workspace isolation and protected-path checks are in `tools/workspace_checks.py`. Its `PROTECTED_DIRS`, `PROTECTED_STEMS` and `PROTECTED_NAMES` define what the Developer may not touch.
++- Sandboxing and network control: `tools/sandbox_profile.py`, `tools/egress_proxy.py`, `tools/runtimes.py`, `tools/sync_runtimes.py`, `tools/interpreter.py`.
++- Improvement loop and benchmark: `tools/improve.py`, `tools/replay.py`, `tools/review_doc.py`, `tools/checksum.py`.
++- Hook guard: `.claude/hooks/guard-checks.sh`, configured by `.claude/settings.json`.
++- Tests: `tests/test_*.py` (unittest classes run by pytest). Lint is `ruff check .` with line length 100.
++
++## 3. Assumptions that tie the code to Mini-ROLL and this repo layout
++
++These must change before the pipeline can run on another repo.
++
++| Location | Assumption | Change needed |
++|---|---|---|
++| `tools/pipeline.py:66` | Hard-coded file list that includes `mini_roll/data.py`. | Remove the list. Scope comes from the task spec. |
++| `tools/pipeline.py:73` | Web-check detection hard-codes `mini_roll/server.py` and `WEB_SUFFIXES`. | Move web detection into per-project config (`ui_check` section of `.axon/config.json`). |
++| `tools/prompts.py:11`, `:21`, `:40`, `:73` | Prompt text names Mini-ROLL, `tests/test_mini_roll.py`, `mini_roll.server` and the `practice-repo` workflow. | Parameterise with project name, test location and start command from config. |
++| `tools/workspace_checks.py:32` and `:142`, `:184-197`, `:528` | `practice-repo` is a special target: `git archive <commit>:practice-repo` and `--directory=practice-repo`. | Make the target root a config value. Keep `practice` as one option, not the default. |
++| `tools/workspace_checks.py:24`, `:38`, `:55` | `pipeline-rejected-changes` and `pipeline-runs` are hard-wired. | Keep as plugin-level names, stored under `~/.axon/pipeline/<project>/`. |
++| `tests/test_improve.py:30`, `tests/test_hardening.py:27`, `tests/test_loop.py:21-31` | Fixtures assume `mini_roll/` and `practice-repo/`. | Give fixtures their own repo, or mark them as Mini-ROLL-only. |
++| `pyproject.toml` | Pins `playwright`, `pytest`, `ruff` for this repo only. | Plugin needs no Python deps for TypeScript targets. Checks come from each target's config. |
++| `tools/md2html.mjs`, `tools/package.json` | Node tooling for docs HTML. | Keep for this repo. Not part of the plugin runtime. |
++
++Repo-layout assumptions to remove: the orchestrator assumes a single Python package at the root, a `tests/` directory, and `ruff`/`pytest` as the only checks.
++
++## 4. What is reused unchanged
++
++- The role prompts and their structure in `pipeline/agents/*.md`, after parameterisation (section 3).
++- The Developer Playbook skill (`pipeline/skills/developer-playbook/SKILL.md`), which is language-neutral in intent.
++- Protected-path logic in `tools/workspace_checks.py` (`is_protected`). It is the main guard against self-modification and should be kept as is.
++- Checksum and replay tools (`tools/checksum.py`, `tools/replay.py`) for run integrity and re-running past runs.
++- Review-document tooling (`tools/review_doc.py`) and the review-log habit.
++- The Manager/Advisor split: Manager decides scope and accept/reject, Advisor reviews the decision.
++
++## 5. Process checks versus per-project check commands
++
++Split the pipeline's "is it correct?" question into two layers.
++
++1. **Process checks (language-independent, owned by the plugin).** Scope containment, protected-path refusal, acceptance-criteria coverage, the "changed behaviour has a direct test" rule, run-record writing, checksum of changed files. These do not know what language the target is.
++2. **Project checks (owned by the target repo).** Declared in `.axon/config.json`, for example:
++
++```json
++{
++  "project": "example-service",
++  "languages": ["typescript", "python"],
++  "verify": {
++    "lint": ["npm run lint", "ruff check ."],
++    "test": ["npm test", "pytest"],
++    "typecheck": ["npx tsc --noEmit"]
++  },
++  "protected": ["infra/**", ".github/**"],
++  "ui_check": null
++}
++```
++
++The plugin runs each command list in the target repo root, records exit code and output, and treats any failure as a failed run. It never guesses a command from the language. If `.axon/config.json` is missing, the run stops and asks for one.
++
++Open question: whether a `verify` entry may be a skill from another plugin (`verify`, `verifier`) rather than a shell command.
++
++## 6. Offline checks without cloud credentials
++
++Goal: lint and unit tests run with no AWS, Bedrock, Aurora DSQL, CloudWatch or Arize access.
++
++- Verify commands in `.axon/config.json` must run against local fakes or are marked `"offline": true`.
++- Integration checks that need cloud access are listed under a separate `"cloud"` key. They run only on machines that have credentials and are skipped elsewhere, with the skip recorded in the run record. This matches how the current pipeline skips host-dependent tests here.
++- Aurora DSQL, GraphQL, OpenAPI and event services are reached through local stubs or recorded fixtures in offline mode. The exact stub approach is an open question; the target repos' own test harnesses are unknown.
++- Local LLM (for the Arize or model-calling code paths) is treated the same way: a local endpoint if present, otherwise a recorded fixture. Open question: which local LLM and endpoint.
++
++## 7. Bedrock auth, egress and sandbox reads
++
++Work Mac:
++
++- Claude Code runs on AWS Bedrock. Auth is expected to come from the AWS credential chain (profile or SSO). The plugin must not store credentials. It reads only the profile name from config.
++- Egress: the sandbox must allow only the Bedrock runtime endpoint for the model, plus the target's own cloud endpoints when a cloud check is enabled. `tools/egress_proxy.py` is the place to enforce this. The exact allow-list for the work network is unknown (open question).
++- Sandbox reads: `tools/sandbox_profile.py` limits what the Developer can read. The plugin must allow reads of the target repo and its `.axon/` directory, and deny reads of `~/.aws` and other home-directory secrets. Whether the work machine's sandbox permits reading `~/.axon/pipeline/<project>/` is unverified.
++
++Personal Macs: subscription auth, no Bedrock, same egress rules apart from the Bedrock endpoint. `tools/runtimes.py` and `tools/sync_runtimes.py` select the runtime per machine; this selection must be driven by config, not by a hard-coded default.
++
++## 8. Protected files a human must change
++
++The pipeline cannot edit these, because `is_protected` refuses them and `.claude/hooks/guard-checks.sh` guards them. A human-supervised session must make these changes:
++
++- `.claude/settings.json` and `.claude/hooks/guard-checks.sh` (hook wiring for the plugin).
++- `.claude/agents/*.md` and `.claude/skills/*` (regenerated from `pipeline/`, so regenerate, do not hand-edit).
++- `.github/**`, including `.github/workflows/` and `.github/copilot-instructions.md`.
++- `tools/workspace_checks.py` protected lists, if the plugin changes what counts as protected. Changing them weakens the guard, so a human must review the diff.
++- The marketplace repo `axon` itself (its plugin manifest and marketplace index), which sits outside this repository.
++
++## 9. How each role works on an unfamiliar repo
++
++On first run in a new repo, the plugin does one discovery step before any role runs: read `.axon/config.json`, then list top-level layout and detected languages. The roles then work as follows:
++
++- **Analyzer:** maps the repo. Finds the modules the task touches, existing tests, and the verify commands. Output is a short map, not a full audit.
++- **Planner:** turns the goal into acceptance criteria and a scope list drawn from the Analyzer's map. It must not put files outside the scope it was given.
++- **Developer:** edits only files in `scope_paths`. Runs the project checks from config. Does not invent a test command.
++- **Tester:** runs the project checks independently and checks each acceptance criterion against evidence.
++- **Reviewer:** reads the diff against the spec and the playbook. Flags scope creep and missing tests.
++- **Advisor:** second opinion on risky decisions (scope expansion, protected-path requests, failing checks that look environmental).
++- **Manager:** approves or rejects the run and records the decision. Holds the final accept/reject, as in this repo.
++
++Unfamiliar repos raise the cost of a wrong scope. The first runs on any new repo should be supervised, with a small scope and an explicit list of allowed paths.
++
++## 10. Improvement loop and benchmark, per project
++
++- Each project gets its own benchmark under `~/.axon/pipeline/<project>/benchmarks/`. Results from one repo must not be used to judge another.
++- `tools/improve.py` proposes changes to the playbook or role prompts for that project only. Changes to plugin-level prompts go through the human-supervised path in section 8.
++- Benchmark tasks are written per project by a human, using real past tasks where possible. A synthetic benchmark (like Mini-ROLL) is used only to test the plugin itself.
++- `tools/replay.py` re-runs a stored run record to check reproducibility on the same machine. Cross-machine replay is an open question, because Bedrock and subscription runs may differ.
++- Improvements are accepted only if the per-project benchmark does not regress.
++
++## 11. Build phases and acceptance criteria
++
++Each phase is checkable by running the stated command or inspecting the stated artifact.
++
++**Phase 0: Decouple this repo (no plugin yet).**
++- `tools/pipeline.py`, `tools/prompts.py`, `tools/workspace_checks.py` read project name, verify commands and root path from a config object.
++- Acceptance: `pytest` and `ruff check .` pass; the existing Mini-ROLL run produces the same run record fields as before.
++
++**Phase 1: Config and offline verify.**
++- `.axon/config.json` loaded and validated. Verify commands run in the target root with recorded exit codes.
++- Acceptance: a fixture TypeScript repo and a fixture Python repo each run `lint` and `test` offline and produce a run record; a missing config stops the run with a clear message.
++
++**Phase 2: Plugin packaging.**
++- Roles, skills and hooks packaged as `axon-pipeline` in the `axon` marketplace repo. Generated copies match `pipeline/` (checksum test).
++- Acceptance: install from the marketplace on a clean profile; `/pipeline` runs a dry-run on a fixture repo.
++
++**Phase 3: Per-machine runtimes.**
++- Subscription and Bedrock runtimes selected from config. Egress allow-list applied per machine.
++- Acceptance: a dry-run succeeds on a personal Mac (subscription) and on the work Mac (Bedrock) with no credentials written into the repo or `~/.axon/`.
++
++**Phase 4: Unattended runs on a real repo.**
++- One supervised run per target language, then unattended runs with a fixed scope list.
++- Acceptance: at least one accepted run per language with a run record, a passing project check, and a Manager decision recorded; no protected path changed.
++
++**Phase 5: Per-project improvement loop.**
++- Benchmark and `improve.py` run per project under `~/.axon/pipeline/<project>/`.
++- Acceptance: a benchmark run for one project does not read or write another project's folder (test); a proposed playbook change is rejected when it regresses the benchmark.
++
++## 12. Risks
++
++- **Scope escape on unfamiliar code.** Mitigation: explicit `scope_paths`, protected-path refusal, supervised first runs.
++- **Silent skipped checks.** Offline skips could look like passes. Mitigation: skips are recorded and shown in the run record as skipped, never as passed.
++- **Credential leakage.** Bedrock and AWS profile handling could expose secrets in run records or logs. Mitigation: the plugin stores profile names only, and run records are scanned before they are written.
++- **Guard weakening.** Changing protected lists to make a run pass. Mitigation: those changes are human-only (section 8).
++- **Cross-machine drift.** A run on the work Mac and a run on a personal Mac may not be comparable. Mitigation: per-machine benchmarks.
++- **Mini-ROLL coupling left behind.** Some Mini-ROLL names may survive in prompts. Mitigation: a test that greps the plugin prompts for `mini_roll` and `practice-repo` outside fixtures.
++
++## 13. Open questions
++
++1. What is in the `axon` marketplace repo today: its manifest format, its plugin list, and how `plan`, `tdd`, `verify`, `reviewer` and `verifier` are invoked. Not verified here.
++2. Exact structure and build/test commands of each target repo (TypeScript and Python). Not known.
++3. Whether the work network's egress allow-list covers the Bedrock runtime endpoint, and what it blocks. Not known.
++4. Whether the work Mac's sandbox can read `~/.axon/pipeline/<project>/`. Not verified.
++5. Which local LLM and endpoint the target repos use, and whether it can run offline in tests.
++6. Whether `.axon/config.json` may name a skill from another plugin in place of a shell command.
++7. Whether run records from different machines can be compared, or must stay separate.
++8. Who owns the protected-path edits in section 8 on the work side, and how the supervised session is scheduled.
+diff --git a/tests/test_axon_plugin_plan.py b/tests/test_axon_plugin_plan.py
+new file mode 100644
+index 0000000..1171b97
+--- /dev/null
++++ b/tests/test_axon_plugin_plan.py
+@@ -0,0 +1,51 @@
++import unittest
++from pathlib import Path
++
++ROOT = Path(__file__).resolve().parents[1]
++PLAN = ROOT / "docs" / "05-axon-pipeline-plugin-plan.md"
++
++REQUIRED_SECTIONS = (
++    "Goal",
++    "Current state",
++    "Assumptions that tie the code",
++    "What is reused unchanged",
++    "Process checks versus per-project",
++    "Offline checks without cloud credentials",
++    "Bedrock auth, egress and sandbox reads",
++    "Protected files a human must change",
++    "How each role works on an unfamiliar repo",
++    "Improvement loop and benchmark",
++    "Build phases and acceptance criteria",
++    "Risks",
++    "Open questions",
++)
++ROLES = ("Planner", "Analyzer", "Developer", "Reviewer", "Tester", "Advisor", "Manager")
++
++
++class AxonPluginPlanTest(unittest.TestCase):
++    def setUp(self) -> None:
++        self.text = PLAN.read_text(encoding="utf-8")
++
++    def test_every_required_section_is_present(self) -> None:
++        for section in REQUIRED_SECTIONS:
++            with self.subTest(section=section):
++                self.assertIn(section, self.text)
++
++    def test_all_seven_roles_are_named(self) -> None:
++        for role in ROLES:
++            with self.subTest(role=role):
++                self.assertIn(role, self.text)
++
++    def test_names_the_files_that_must_change(self) -> None:
++        for name in (
++            "tools/pipeline.py",
++            "tools/prompts.py",
++            "tools/workspace_checks.py",
++            ".axon/config.json",
++            "~/.axon/pipeline/",
++        ):
++            with self.subTest(name=name):
++                self.assertIn(name, self.text)
++
++    def test_states_it_is_documentation_only(self) -> None:
++        self.assertIn("Documentation only", self.text)

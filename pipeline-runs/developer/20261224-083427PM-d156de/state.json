@@ -1,0 +1,87 @@
+{
+  "run_id": "20261224-083427PM-d156de",
+  "created_at_utc": "2026-12-25T01:34:27.252425+00:00",
+  "status": "DONE",
+  "mode": "planned",
+  "target": "repo",
+  "runtime": "claude",
+  "cli_version": "2.1.197 (Claude Code)",
+  "model": "claude-sonnet-5",
+  "playbook_path": "pipeline/skills/developer-playbook/SKILL.md",
+  "playbook_hash": "e0b41525030f455e4319e2605a9ff4c96e5d7dfaee56d171e2777f920397dc13",
+  "base_commit": "792149163e62239a700c336a1f00e8ef34d317eb",
+  "tries": 1,
+  "total_cost_usd": 6.103001,
+  "total_credits": 0.0,
+  "input_tokens": 7473274,
+  "output_tokens": 118443,
+  "calls": [
+    {
+      "role": "planner",
+      "session_id": "338f0239-c74d-4a23-9ca4-797e2ad4d7ba",
+      "resume": false,
+      "cost_usd": 1.627021,
+      "credits": 0.0,
+      "input_tokens": 899147,
+      "output_tokens": 51349
+    },
+    {
+      "role": "analyzer",
+      "session_id": "36993ebf-9c9d-48ff-889e-480a7fc806d9",
+      "resume": false,
+      "cost_usd": 0.706311,
+      "credits": 0.0,
+      "input_tokens": 310722,
+      "output_tokens": 16873
+    },
+    {
+      "role": "planner",
+      "session_id": "338f0239-c74d-4a23-9ca4-797e2ad4d7ba",
+      "resume": true,
+      "cost_usd": 0.17766,
+      "credits": 0.0,
+      "input_tokens": 120251,
+      "output_tokens": 5153
+    },
+    {
+      "role": "analyzer",
+      "session_id": "36993ebf-9c9d-48ff-889e-480a7fc806d9",
+      "resume": true,
+      "cost_usd": 0.068411,
+      "credits": 0.0,
+      "input_tokens": 69351,
+      "output_tokens": 505
+    },
+    {
+      "role": "developer",
+      "session_id": "6c1ea80a-98db-464b-bbf6-a3b596f59ce1",
+      "resume": false,
+      "cost_usd": 2.637088,
+      "credits": 0.0,
+      "input_tokens": 4945098,
+      "output_tokens": 32843
+    },
+    {
+      "role": "reviewer",
+      "session_id": "521b59ed-2e0c-4ab0-b3b2-e2b9f3951def",
+      "resume": false,
+      "cost_usd": 0.88651,
+      "credits": 0.0,
+      "input_tokens": 1128705,
+      "output_tokens": 11720
+    }
+  ],
+  "findings": [],
+  "modified_existing_tests": [],
+  "branch": "task/20261224-083427PM-d156de",
+  "stop_reason": null,
+  "goal": "Add a --project PATH option to the pipeline (tools/pipeline.py) so it can work on another git repository.\n\nBehaviour: the pipeline does the work on a throwaway copy of the target repo's last commit, checks it with that repo's own verify commands (the existing run_script_checks target=\"project\" path), and leaves the result on branch task/RUNID in the target repo, written with a temporary git index so the target's checked-out files are never touched. Run records go under ~/.axon/pipeline/NAME/runs/ (the pipeline home for that project), never inside the target or this repo. Lite runs (Developer, Reviewer) and --full runs (Planner, Analyzer, GO, Developer, Reviewer) both work, including --continue RUNID --yes --project PATH. Without --project behaviour is unchanged.\n\nPrompts (tools/prompts.py): planner, developer, reviewer and lite prompts get a \"project\" wording: discover the repo layout and run the listed verify commands; no mention of Mini-ROLL.\n\nConstraints: do NOT edit tools/workspace_checks.py, tools/project_config.py or any other protected file, or the Reviewer agent file (repo context goes in the prompt). The existing non-practice branches of ensure_clean, export_workspace and deliver_diff_to_branch already handle a whole-tree repo; reuse them, and put any extra logic in pipeline.py or a new module under tools/. Out of scope: Tester, Advisor and the improvement loop for project runs, Bedrock, plugin packaging, Python repos with their own virtual environment, installing dependencies.\n\nAcceptance criteria, with new tests in tests/test_project_run.py using the fake runtime:\nAC1: a lite run with --project on a fixture JavaScript repo ends DONE with branch task/RUNID in that repo holding the change.\nAC2: after that run the target HEAD, current branch and working files are byte for byte unchanged.\nAC3: the run record is written under the pipeline home folder for that project, and nothing is written inside the target or this repo.\nAC4: a target with uncommitted changes, a path that is not a git repo, or no verify commands stops before any agent call, with a message saying which.\nAC5: a --full run pauses at WAITING_FOR_GO, and --continue RUNID --yes --project PATH finishes it.\nAC6: no prompt sent for a project run contains mini_roll, Mini-ROLL or practice-repo.\nAC7: every existing test passes and lint is clean.",
+  "analyzer": {
+    "approved": true,
+    "blockers": [],
+    "notes": [
+      "Previous blocker resolved: plan step 7 now explicitly enumerates fixing the `name` variable (target=='project' \u2192 'project', not the Mini-ROLL fallthrough) alongside the PROJECT_CONTEXT prefix, filler text, and closing instruction, and adds a grep check for 'Mini-ROLL'/'mini_roll'/'practice-repo' after implementation. The new AC6 assumption and the test_project_run.py step both call out checking the developer_prompt name value specifically.",
+      "Same minor notes as before still stand but are not blockers: state['project_root'] remains write-only/unused elsewhere in the plan, validate_project_target is invoked twice (main() and run_pipeline_start) which is redundant but harmless, and the hardcoded 'Fix attempt N/M ... re-run pytest and ruff' resume prompt in _execute_build_phase is still target-agnostic (no banned substrings, so not an AC6 violation, just imprecise advice for a JS project on retry)."
+    ]
+  }
+}

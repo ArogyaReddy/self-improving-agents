@@ -1,0 +1,3 @@
+I wrote `docs/05-axon-pipeline-plugin-plan.md`, a documentation-only design for the `axon-pipeline` plugin. I also added `tests/test_axon_plugin_plan.py`, which checks that the doc covers every required section, names all seven roles and the files that must change. `pytest` passes (skips are the host-dependent tests) and `ruff check .` is clean.
+
+The doc marks unknowns about the `axon` marketplace repo and the work repos as open questions (section 13) and does not state facts about them. I did not touch `docs/README.md` or the HTML copies; the README's rule about updating document 04 applies to behaviour changes, so this new doc is not listed there yet.

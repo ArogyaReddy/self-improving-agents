@@ -1,0 +1,5 @@
+Only the scoped files changed, as required. The task is complete.
+
+## Summary
+
+Added `docs/05-axon-pipeline-plugin-plan.md`, a design-only document planning the `axon-pipeline` Claude Code plugin, with 12 sections grounding every claim in real paths/functions from this repo (`tools/prompts.py`, `tools/pipeline.py`, `tools/workspace_checks.py`, `tools/sandbox_profile.py`, `tools/egress_proxy.py`, `tools/runtimes.py`, `tools/improve.py`, agent/skill files, `.claude/settings.json`, etc.), restating the Manager's five decisions, covering the Bedrock gaps, protected-file precedent, a build-phase table, risks, and open questions. Added a reading-order row to `docs/README.md` and `tests/test_axon_pipeline_plugin_plan_doc.py` locking in the required headings/terms. `pytest` and `ruff check .` both pass, and only the three scoped files changed.

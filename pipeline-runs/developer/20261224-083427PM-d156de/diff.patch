@@ -1,0 +1,550 @@
+diff --git a/README.md b/README.md
+index 1b4ec7a..97ef547 100644
+--- a/README.md
++++ b/README.md
+@@ -37,7 +37,7 @@ The diagram shows the default **lite** run. Each agent is a separate, sandboxed
+ | `--full --goal "..."` | Planner and Analyzer first, then **your GO**, then Developer, Reviewer, Tester | Unclear or risky changes |
+ | `--quick --task file.json` | Your own task file, no planning | Exact acceptance criteria |
+ 
+-Add `--target repo` to change the pipeline's own code instead of the practice app.
++Add `--target repo` to change the pipeline's own code instead of the practice app, or `--project <path>` to run against another git repository instead.
+ 
+ ## How improvement works
+ 
+diff --git a/tests/test_project_run.py b/tests/test_project_run.py
+new file mode 100644
+index 0000000..eccd7ac
+--- /dev/null
++++ b/tests/test_project_run.py
+@@ -0,0 +1,246 @@
++"""`--project PATH` lets the pipeline run against another git repository (AC1-AC6)."""
++
++from __future__ import annotations
++
++import json
++import shutil
++import subprocess
++import tempfile
++import unittest
++from pathlib import Path
++from typing import Any
++
++from tests.support import needs_host
++from tools.pipeline import run_pipeline_continue, run_pipeline_start
++from tools.project_run import PIPELINE_HOME, project_runs_root, validate_project_target
++from tools.runtimes import FakeRuntimeAdapter
++
++ROOT = Path(__file__).resolve().parents[1]
++OK = {"passed": True, "summary": "ok", "issues": []}
++FORBIDDEN = ("mini_roll", "Mini-ROLL", "practice-repo")
++
++LIB = "exports.add = (a, b) => a + b;\n"
++TEST = (
++    "const assert = require('node:assert');\n"
++    "const { add } = require('../lib.js');\n"
++    "assert.strictEqual(add(2, 2), 4);\n"
++)
++CHECK = "require('./tests/add.test.js');\n"
++
++
++def git(repo: Path, *args: str) -> str:
++    return subprocess.run(
++        ["git", *args], cwd=repo, capture_output=True, text=True, check=True
++    ).stdout
++
++
++def small_js_repo(tmp: str, name: str = "project", files: dict[str, str] | None = None) -> Path:
++    """A committed git repo holding a tiny JavaScript library and its own verify command."""
++    repo = Path(tmp) / name
++    defaults = {
++        "lib.js": LIB,
++        "check.js": CHECK,
++        "tests/add.test.js": TEST,
++        ".axon/config.json": json.dumps({"verify": {"commands": ["node check.js"]}}),
++    }
++    for rel, text in (defaults if files is None else files).items():
++        (repo / rel).parent.mkdir(parents=True, exist_ok=True)
++        (repo / rel).write_text(text, encoding="utf-8")
++    git(repo, "init", "-q", "-b", "main")
++    git(repo, "config", "user.email", "t@example.com")
++    git(repo, "config", "user.name", "T")
++    git(repo, "add", ".")
++    git(repo, "commit", "-qm", "base")
++    return repo
++
++
++def snapshot(repo: Path) -> tuple[str, str, dict[str, bytes]]:
++    head = git(repo, "rev-parse", "HEAD").strip()
++    branch = git(repo, "branch", "--show-current").strip()
++    files = {
++        p.relative_to(repo).as_posix(): p.read_bytes()
++        for p in repo.rglob("*")
++        if p.is_file() and ".git" not in p.relative_to(repo).parts
++    }
++    return head, branch, files
++
++
++def assert_no_forbidden(case: unittest.TestCase, adapter: FakeRuntimeAdapter) -> None:
++    for call in adapter.calls:
++        for bad in FORBIDDEN:
++            case.assertNotIn(bad, call["prompt"], (call["role"], bad))
++
++
++def developer_patches_lib(work: Path, call: int, resume: bool) -> dict[str, Any]:
++    (work / "lib.js").write_text(LIB + "// patched\n", encoding="utf-8")
++    return {"text": "done"}
++
++
++@needs_host
++@unittest.skipUnless(shutil.which("node"), "needs Node")
++class LiteProjectRunTests(unittest.TestCase):
++    def test_lite_run_lands_on_a_task_branch_and_leaves_the_worktree_untouched(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            repo = small_js_repo(tmp)
++            before = snapshot(repo)
++            runs_root = Path(tmp) / "home" / "runs"
++
++            adapter = FakeRuntimeAdapter(developer_fn=developer_patches_lib, reviewer_outputs=[OK])
++            state = run_pipeline_start(
++                repo,
++                adapter,
++                goal="Add a comment to lib.js.",
++                lite=True,
++                target="project",
++                runs_root=runs_root,
++            )
++
++            self.assertEqual(state["status"], "DONE", state.get("findings"))  # AC1
++            branch = state["branch"]
++            self.assertEqual(branch, f"task/{state['run_id']}")
++            self.assertIn("patched", git(repo, "show", f"{branch}:lib.js"))
++
++            self.assertEqual(before, snapshot(repo))  # AC2
++            self.assertIn(branch, git(repo, "branch", "--list", branch))
++            self.assertEqual(git(repo, "status", "--porcelain").strip(), "")
++            assert_no_forbidden(self, adapter)  # AC6
++
++    def test_run_records_live_under_runs_root_not_either_repo(self) -> None:  # AC3
++        with tempfile.TemporaryDirectory() as tmp:
++            repo = small_js_repo(tmp)
++            runs_root = Path(tmp) / "home" / "runs"
++
++            adapter = FakeRuntimeAdapter(developer_fn=developer_patches_lib, reviewer_outputs=[OK])
++            state = run_pipeline_start(
++                repo,
++                adapter,
++                goal="Add a comment to lib.js.",
++                lite=True,
++                target="project",
++                runs_root=runs_root,
++            )
++
++            run_dir = runs_root / state["run_id"]
++            self.assertTrue((run_dir / "state.json").is_file())
++            self.assertTrue((run_dir / "task.json").is_file())
++            self.assertTrue((run_dir / "diff.patch").is_file())
++            self.assertTrue((run_dir / "replies").is_dir())
++            self.assertFalse((repo / "pipeline-runs").exists())
++            self.assertFalse((ROOT / "pipeline-runs" / "developer" / state["run_id"]).exists())
++            self.assertEqual(git(repo, "status", "--porcelain").strip(), "")
++
++    def test_project_runs_root_is_scoped_to_the_pipeline_home(self) -> None:  # AC3
++        with tempfile.TemporaryDirectory() as tmp:
++            repo = small_js_repo(tmp)
++            self.assertEqual(
++                project_runs_root(repo), PIPELINE_HOME / repo.resolve().name / "runs"
++            )
++
++
++@needs_host
++@unittest.skipUnless(shutil.which("node"), "needs Node")
++class ProjectValidationTests(unittest.TestCase):
++    def test_a_dirty_target_is_refused_before_any_call(self) -> None:  # AC4a
++        with tempfile.TemporaryDirectory() as tmp:
++            repo = small_js_repo(tmp)
++            (repo / "lib.js").write_text(LIB + "uncommitted\n", encoding="utf-8")
++            adapter = FakeRuntimeAdapter()
++            with self.assertRaises(RuntimeError):
++                run_pipeline_start(
++                    repo, adapter, goal="g", lite=True, target="project",
++                    runs_root=Path(tmp) / "runs",
++                )
++            self.assertEqual(adapter.calls, [])
++            with self.assertRaises(RuntimeError):
++                validate_project_target(repo)
++
++    def test_a_non_git_directory_is_refused_before_any_call(self) -> None:  # AC4b
++        with tempfile.TemporaryDirectory() as tmp:
++            not_git = Path(tmp) / "not_git"
++            not_git.mkdir()
++            (not_git / "lib.js").write_text(LIB, encoding="utf-8")
++            adapter = FakeRuntimeAdapter()
++            with self.assertRaises(RuntimeError):
++                run_pipeline_start(
++                    not_git, adapter, goal="g", lite=True, target="project",
++                    runs_root=Path(tmp) / "runs",
++                )
++            self.assertEqual(adapter.calls, [])
++            with self.assertRaises(RuntimeError):
++                validate_project_target(not_git)
++
++    def test_no_verify_commands_configured_is_refused_before_any_call(self) -> None:  # AC4c
++        with tempfile.TemporaryDirectory() as tmp:
++            repo = small_js_repo(tmp, files={"lib.js": LIB})
++            adapter = FakeRuntimeAdapter()
++            with self.assertRaises(RuntimeError):
++                run_pipeline_start(
++                    repo, adapter, goal="g", lite=True, target="project",
++                    runs_root=Path(tmp) / "runs",
++                )
++            self.assertEqual(adapter.calls, [])
++            with self.assertRaises(RuntimeError):
++                validate_project_target(repo)
++
++
++@needs_host
++@unittest.skipUnless(shutil.which("node"), "needs Node")
++class FullProjectRunTests(unittest.TestCase):
++    def test_full_run_pauses_for_go_then_continue_finishes_it(self) -> None:  # AC5
++        with tempfile.TemporaryDirectory() as tmp:
++            repo = small_js_repo(tmp)
++            before = snapshot(repo)
++            runs_root = Path(tmp) / "home" / "runs"
++
++            draft_plan = {
++                "title": "Add a comment to lib.js",
++                "goal": "Document lib.js with a short comment.",
++                "acceptance_criteria": ["lib.js has a new comment and still exports add()"],
++                "ui_check_required": False,
++                "scope_paths": ["lib.js"],
++                "expected_test_changes": [],
++                "assumptions": [],
++                "plan_steps": ["Add a comment above exports.add in lib.js."],
++            }
++            adapter = FakeRuntimeAdapter(
++                planner_outputs=[draft_plan],
++                analyzer_outputs=[{"approved": True, "blockers": [], "notes": []}],
++                developer_fn=developer_patches_lib,
++                reviewer_outputs=[OK],
++            )
++
++            paused = run_pipeline_start(
++                repo,
++                adapter,
++                goal="Document lib.js.",
++                lite=False,
++                target="project",
++                runs_root=runs_root,
++            )
++            self.assertEqual(paused["status"], "WAITING_FOR_GO")
++            run_id = paused["run_id"]
++            self.assertEqual([c["role"] for c in adapter.calls], ["planner", "analyzer"])
++
++            done = run_pipeline_continue(
++                repo_root=repo,
++                adapter=adapter,
++                run_id=run_id,
++                decision_yes=True,
++                runs_root=runs_root,
++            )
++            self.assertEqual(done["status"], "DONE", done.get("findings"))
++            self.assertEqual(
++                [c["role"] for c in adapter.calls],
++                ["planner", "analyzer", "developer", "reviewer"],
++            )
++            branch = done["branch"]
++            self.assertEqual(branch, f"task/{run_id}")
++            self.assertIn("patched", git(repo, "show", f"{branch}:lib.js"))
++
++            self.assertEqual(before, snapshot(repo))  # AC2 also holds for a --full run
++            self.assertEqual(git(repo, "status", "--porcelain").strip(), "")
++            assert_no_forbidden(self, adapter)  # AC6
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/tools/pipeline.py b/tools/pipeline.py
+index 4689c97..1fb66df 100644
+--- a/tools/pipeline.py
++++ b/tools/pipeline.py
+@@ -24,6 +24,7 @@ from tools.interpreter import ensure_supported_python  # noqa: E402
+ if __name__ == "__main__":
+     ensure_supported_python()
+ 
++from tools.project_run import project_runs_root, validate_project_target
+ from tools.prompts import developer_prompt, planner_prompt, reviewer_prompt, tester_prompt
+ from tools.review_doc import update_review_doc
+ from tools.runtimes import (
+@@ -228,6 +229,8 @@ def _notify_improvement_trigger(
+     """When 3 tasks hit the same issue kind, start the improvement round (it then pauses)."""
+     from tools.improve import evaluate_trigger_status, start_improvement_round
+ 
++    if state.get("target") == "project":
++        return
+     update_review_doc(repo_root)
+     if state.get("target") == "repo":
+         return
+@@ -256,20 +259,27 @@ def run_pipeline_start(
+     max_task_usd: float = 5.0,
+     target: str = "practice",
+     lite: bool = False,
++    runs_root: Path | None = None,
+ ) -> dict[str, Any]:
+     """Start a lite, planned or `--quick` pipeline run."""
+     repo_root = repo_root.resolve()
+-    ensure_clean(repo_root, target)
++    if target == "project":
++        validate_project_target(repo_root)
++    else:
++        ensure_clean(repo_root, target)
+     base_commit = get_head_commit(repo_root)
+ 
++    playbook_root = ROOT if target == "project" else repo_root
+     pb_path = (
+-        playbook_path or (repo_root / "pipeline" / "skills" / "developer-playbook" / "SKILL.md")
++        playbook_path
++        or (playbook_root / "pipeline" / "skills" / "developer-playbook" / "SKILL.md")
+     ).resolve()
+     pb_bytes = pb_path.read_bytes()
+     pb_hash = sha256_bytes(pb_bytes)
+ 
+     run_id = generate_run_id()
+-    run_dir = repo_root / "pipeline-runs" / "developer" / run_id
++    runs_dir = runs_root or (repo_root / "pipeline-runs" / "developer")
++    run_dir = runs_dir / run_id
+     run_dir.mkdir(parents=True, exist_ok=True)
+ 
+     state: dict[str, Any] = {
+@@ -297,6 +307,8 @@ def run_pipeline_start(
+         "branch": None,
+         "stop_reason": None,
+     }
++    if target == "project":
++        state["project_root"] = str(repo_root)
+ 
+     if lite:
+         if not goal:
+@@ -477,10 +489,12 @@ def run_pipeline_continue(
+     run_id: str,
+     decision_yes: bool,
+     max_task_usd: float = 5.0,
++    runs_root: Path | None = None,
+ ) -> dict[str, Any]:
+     """Resume a paused pipeline run after a Manager `--yes` or `--no` decision."""
+     repo_root = repo_root.resolve()
+-    run_dir = repo_root / "pipeline-runs" / "developer" / run_id
++    runs_dir = runs_root or (repo_root / "pipeline-runs" / "developer")
++    run_dir = runs_dir / run_id
+     state_file = run_dir / "state.json"
+     if not state_file.is_file():
+         raise FileNotFoundError(f"Unknown run_id '{run_id}' (missing {state_file})")
+@@ -549,6 +563,8 @@ def _execute_build_phase(
+             wanted = f"{task_plan['goal']} {' '.join(task_plan['scope_paths'])}"
+             if not DOCS_WANTED.search(wanted):
+                 shutil.rmtree(base_practice / "docs", ignore_errors=True)
++        elif target == "project":
++            playbook_text = None  # the playbook is about Mini-ROLL
+         lite = state["mode"] == "lite"
+ 
+         dev_work = tmp_root / "dev_work"
+@@ -621,7 +637,7 @@ def _execute_build_phase(
+                     _progress("reviewer started")
+                     r_res = adapter.run_role(
+                         role="reviewer",
+-                        prompt=reviewer_prompt(task_plan, last_diff),
++                        prompt=reviewer_prompt(task_plan, last_diff, target),
+                         work_dir=rev_work,
+                         session_meta_dir=meta_dir / f"reviewer_{attempt}",
+                         resume=False,
+@@ -645,7 +661,9 @@ def _execute_build_phase(
+                     continue
+ 
+                 # 3. Tester on a fresh throwaway copy, only when a web page is involved
+-                if task_plan["ui_check_required"] or changes_web_page(changed):
++                if target != "project" and (
++                    task_plan["ui_check_required"] or changes_web_page(changed)
++                ):
+                     test_work = tmp_root / f"test_work_{attempt}"
+                     materialize_throwaway_copy(base_practice, last_diff, test_work)
+                     try:
+@@ -746,6 +764,12 @@ def main() -> int:
+         default="practice",
+         help="practice: the Mini-ROLL app. repo: the pipeline's own code.",
+     )
++    parser.add_argument(
++        "--project",
++        type=Path,
++        default=None,
++        help="Run against this external git repository instead of --target.",
++    )
+     parser.add_argument("--goal", default=None, help="Task goal text for planned mode.")
+     parser.add_argument("--task", type=Path, default=None, help="Path to task JSON file.")
+     parser.add_argument(
+@@ -763,13 +787,18 @@ def main() -> int:
+     parser.add_argument("--max-task-usd", type=float, default=5.00)
+     args = parser.parse_args()
+ 
++    project_root = args.project.resolve() if args.project else None
++    if project_root is not None:
++        validate_project_target(project_root)
++    repo_root = project_root or ROOT
++    runs_root = project_runs_root(project_root) if project_root else None
++    runs_dir = runs_root or (ROOT / "pipeline-runs" / "developer")
++
+     if args.continue_run_id:
+         if not args.yes and not args.no:
+             parser.error("--continue requires either --yes or --no")
+         saved = json.loads(
+-            (ROOT / "pipeline-runs" / "developer" / args.continue_run_id / "state.json").read_text(
+-                encoding="utf-8"
+-            )
++            (runs_dir / args.continue_run_id / "state.json").read_text(encoding="utf-8")
+         )
+         adapter = build_adapter(
+             args.runtime if "--runtime" in " ".join(sys.argv) else saved["runtime"],
+@@ -777,28 +806,30 @@ def main() -> int:
+             args.session_budget_usd,
+         )
+         result = run_pipeline_continue(
+-            repo_root=ROOT,
++            repo_root=repo_root,
+             adapter=adapter,
+             run_id=args.continue_run_id,
+             decision_yes=args.yes,
+             max_task_usd=args.max_task_usd,
++            runs_root=runs_root,
+         )
+     else:
+         adapter = build_adapter(args.runtime, args.model, args.session_budget_usd)
+         result = run_pipeline_start(
+-            repo_root=ROOT,
++            repo_root=repo_root,
+             adapter=adapter,
+             goal=args.goal,
+             quick=args.quick,
+             task_file=args.task,
+             auto_approve=args.auto_approve,
+             max_task_usd=args.max_task_usd,
+-            target=args.target,
++            target="project" if project_root else args.target,
+             lite=not (args.full or args.quick or args.task),
++            runs_root=runs_root,
+         )
+ 
+     run_id = result["run_id"]
+-    run_dir = ROOT / "pipeline-runs" / "developer" / run_id
++    run_dir = runs_dir / run_id
+     print(f"Run ID:  {run_id}")
+     print(f"Status:  {result['status']}")
+     print(f"Runtime: {result['runtime']} ({result['model']})")
+diff --git a/tools/project_run.py b/tools/project_run.py
+new file mode 100644
+index 0000000..face75e
+--- /dev/null
++++ b/tools/project_run.py
+@@ -0,0 +1,33 @@
++"""Validation and run-record location for a `--project PATH` run against another repo."""
++
++from __future__ import annotations
++
++import subprocess
++from pathlib import Path
++
++from tools.project_config import load_project_config
++from tools.workspace_checks import ensure_clean
++
++PIPELINE_HOME = Path.home() / ".axon" / "pipeline"
++
++
++def project_runs_root(project_root: Path) -> Path:
++    """Where this project's run records live, outside both the project and this repo."""
++    return PIPELINE_HOME / project_root.resolve().name / "runs"
++
++
++def validate_project_target(project_root: Path) -> None:
++    """Refuse, before any agent or tool call, a project that cannot be run safely."""
++    if not project_root.is_dir():
++        raise RuntimeError(f"--project {project_root} is not an existing directory")
++    res = subprocess.run(
++        ["git", "rev-parse", "--is-inside-work-tree"],
++        cwd=project_root,
++        capture_output=True,
++        text=True,
++        check=False,
++    )
++    if res.returncode != 0 or res.stdout.strip() != "true":
++        raise RuntimeError(f"--project {project_root} is not a git repository")
++    ensure_clean(project_root, "project")
++    load_project_config(project_root)
+diff --git a/tools/prompts.py b/tools/prompts.py
+index 4854c88..26891b9 100644
+--- a/tools/prompts.py
++++ b/tools/prompts.py
+@@ -10,12 +10,19 @@ REPO_CONTEXT = (
+     "This task changes the pipeline's own code (tools/, tests/, pipeline/, docs/), not the "
+     "Mini-ROLL app. Some paths are protected and tests needing the host are skipped here."
+ )
++PROJECT_CONTEXT = (
++    "This task changes the files of a separate target project repository. Discover its layout "
++    "yourself and run the verify commands configured for it before finishing."
++)
+ 
+ 
+ def planner_prompt(request: str, target: str) -> str:
+     if target == "repo":
+         where = f"{REPO_CONTEXT} Inspect the repository"
+         tests = "Include a test file under tests/ in scope_paths"
++    elif target == "project":
++        where = f"{PROJECT_CONTEXT} Inspect the repository"
++        tests = "Include a test file for the change in scope_paths"
+     else:
+         where = "Inspect the Mini-ROLL codebase"
+         tests = "Include tests/test_mini_roll.py (or a new file under tests/) in scope_paths"
+@@ -32,7 +39,12 @@ def _spec(task_plan: dict[str, Any]) -> str:
+ 
+ 
+ def developer_prompt(task_plan: dict[str, Any], target: str = "practice") -> str:
+-    where = f"{REPO_CONTEXT}\n\n" if target == "repo" else ""
++    if target == "repo":
++        where = f"{REPO_CONTEXT}\n\n"
++    elif target == "project":
++        where = f"{PROJECT_CONTEXT}\n\n"
++    else:
++        where = ""
+     if not task_plan["scope_paths"]:
+         if target == "repo":
+             where += (
+@@ -42,18 +54,29 @@ def developer_prompt(task_plan: dict[str, Any], target: str = "practice") -> str
+             )
+         else:
+             where += "No plan lists the files: change only what the goal needs.\n\n"
+-    name = "repository" if target == "repo" else "Mini-ROLL"
++    if target == "repo":
++        name = "repository"
++    elif target == "project":
++        name = "project"
++    else:
++        name = "Mini-ROLL"
++    closing = (
++        "run this project's own configured verify commands"
++        if target == "project"
++        else "run pytest and ruff check ."
++    )
+     return (
+         f"{where}Implement the following approved task specification and plan in the current "
+-        f"{name} workspace. Stay strictly within scope_paths and run pytest and ruff check . "
++        f"{name} workspace. Stay strictly within scope_paths and {closing} "
+         f"before finishing:\n\n{_spec(task_plan)}"
+     )
+ 
+ 
+-def reviewer_prompt(task_plan: dict[str, Any], diff_text: str) -> str:
++def reviewer_prompt(task_plan: dict[str, Any], diff_text: str, target: str = "practice") -> str:
+     cut = "\n(diff truncated: read the files)" if len(diff_text) > DIFF_LIMIT else ""
++    where = f"{PROJECT_CONTEXT}\n\n" if target == "project" else ""
+     return (
+-        "Review the workspace changes against this task specification and diff. Return "
++        f"{where}Review the workspace changes against this task specification and diff. Return "
+         "passed=true with issues=[] only if every criterion is satisfied:\n\n"
+         f"## Task Specification\n{_spec(task_plan)}\n\n"
+         f"## Unified Diff\n```diff\n{diff_text[:DIFF_LIMIT]}\n```{cut}"

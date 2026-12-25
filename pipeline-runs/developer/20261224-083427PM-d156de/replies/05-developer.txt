@@ -1,0 +1,9 @@
+All changes are within the allowed `scope_paths`. Summary of what was implemented:
+
+- **`tools/project_run.py`** (new): `PIPELINE_HOME`, `project_runs_root()`, and `validate_project_target()` which refuses a non-existent/non-git/dirty/no-verify-commands project before any agent call.
+- **`tools/pipeline.py`**: added `--project PATH` CLI flag, `runs_root` plumbing through `run_pipeline_start`/`run_pipeline_continue`, project-specific playbook/docs/Tester handling, and an early return in `_notify_improvement_trigger` for `target == "project"` so a project run never touches the target repo's files outside the delivered branch.
+- **`tools/prompts.py`**: added neutral `PROJECT_CONTEXT` wording for Planner/Developer/Reviewer, with no Mini-ROLL references reachable for `target == "project"` (verified by grep).
+- **`tests/test_project_run.py`** (new): covers AC1–AC6 against a small JavaScript git fixture.
+- **`README.md`**: one-line mention of the new `--project <path>` flag.
+
+Full test suite (`pytest`, 80 passed/39 skipped — the skips are pre-existing `needs_host` cases that require real, non-nested sandbox-exec, confirmed by reproducing the identical skip/failure on the unmodified `tests/test_project_checks.py`) and `ruff check tools tests practice-repo` are clean.
