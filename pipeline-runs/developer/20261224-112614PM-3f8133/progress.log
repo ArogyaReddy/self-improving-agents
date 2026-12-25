@@ -1,0 +1,59 @@
+Who is who:
+  🟦 PLANNER   writes the plan
+  🟪 ANALYZER  checks the plan for blockers
+  🟩 DEVELOPER writes the code
+  ⬜ CHECKS    tests, lint and scope (no AI)
+  🟨 REVIEWER  reviews the change
+  🟧 TESTER    runs the change and tries to break it
+  🟫 ADVISOR   proposes a playbook change
+  🟥 MANAGER   you: approve and merge
+[23:26:14] 🟥 MANAGER   run 20261224-112614PM-3f8133 - follow with: tail -f /Users/arog/02-ai/self-improving-agents/pipeline-runs/developer/20261224-112614PM-3f8133/progress.log
+[23:26:14] 🟩 DEVELOPER ▶ started - writes the code
+[23:26:44] 🟩 DEVELOPER … still working (30s, limit 30m)
+[23:27:14] 🟩 DEVELOPER … still working (1m00s, limit 30m)
+[23:27:44] 🟩 DEVELOPER … still working (1m30s, limit 30m)
+[23:28:14] 🟩 DEVELOPER … still working (2m00s, limit 30m)
+[23:28:44] 🟩 DEVELOPER … still working (2m30s, limit 30m)
+[23:29:14] 🟩 DEVELOPER … still working (3m00s, limit 30m)
+[23:29:44] 🟩 DEVELOPER … still working (3m30s, limit 30m)
+[23:30:14] 🟩 DEVELOPER … still working (4m00s, limit 30m)
+[23:30:44] 🟩 DEVELOPER … still working (4m30s, limit 30m)
+[23:31:14] 🟩 DEVELOPER … still working (5m00s, limit 30m)
+[23:31:44] 🟩 DEVELOPER … still working (5m30s, limit 30m)
+[23:32:14] 🟩 DEVELOPER … still working (6m00s, limit 30m)
+[23:32:44] 🟩 DEVELOPER … still working (6m30s, limit 30m)
+[23:33:14] 🟩 DEVELOPER … still working (7m00s, limit 30m)
+[23:33:23] 🟩 DEVELOPER ✔ done in 7m09s ($1.46)
+[23:33:23] ⬜ CHECKS    ▶ started - tests, lint and scope (no AI)
+[23:33:23] ⬜ CHECKS    ✔ done in 0s - FAILED, back to developer
+[23:33:23] 🟩 DEVELOPER ▶ started - writes the code
+[23:33:53] 🟩 DEVELOPER … still working (30s, limit 30m)
+[23:34:23] 🟩 DEVELOPER … still working (1m00s, limit 30m)
+[23:34:53] 🟩 DEVELOPER … still working (1m30s, limit 30m)
+[23:35:23] 🟩 DEVELOPER … still working (2m00s, limit 30m)
+[23:35:32] 🟩 DEVELOPER ✔ done in 2m08s ($0.71)
+[23:35:32] ⬜ CHECKS    ▶ started - tests, lint and scope (no AI)
+[23:36:02] ⬜ CHECKS    … still working (30s)
+[23:36:32] ⬜ CHECKS    … still working (1m00s)
+[23:37:02] ⬜ CHECKS    … still working (1m30s)
+[23:37:32] ⬜ CHECKS    … still working (2m00s)
+[23:38:02] ⬜ CHECKS    … still working (2m30s)
+[23:38:32] ⬜ CHECKS    … still working (3m00s)
+[23:38:49] ⬜ CHECKS    ✔ done in 3m16s - passed
+[23:38:49] 🟨 REVIEWER  ▶ started - reviews the change
+[23:39:19] 🟨 REVIEWER  … still working (30s, limit 30m)
+[23:39:49] 🟨 REVIEWER  … still working (1m00s, limit 30m)
+[23:40:19] 🟨 REVIEWER  … still working (1m30s, limit 30m)
+[23:40:49] 🟨 REVIEWER  … still working (2m00s, limit 30m)
+[23:41:19] 🟨 REVIEWER  … still working (2m30s, limit 30m)
+[23:41:24] 🟨 REVIEWER  ✔ done in 2m35s ($0.72)
+[23:41:25] 🟨 REVIEWER  verdict: 1 issue(s), back to developer
+[23:41:25] 🟩 DEVELOPER ▶ started - writes the code
+[23:41:55] 🟩 DEVELOPER … still working (30s, limit 30m)
+[23:42:25] 🟩 DEVELOPER … still working (1m00s, limit 30m)
+[23:42:55] 🟩 DEVELOPER … still working (1m30s, limit 30m)
+[23:43:25] 🟩 DEVELOPER … still working (2m00s, limit 30m)
+[23:43:38] 🟩 DEVELOPER ✔ done in 2m13s ($0.66)
+[23:43:38] ⬜ CHECKS    ▶ started - tests, lint and scope (no AI)
+[23:43:38] ⬜ CHECKS    ✔ done in 0s - FAILED, back to developer
+[23:43:38] 🟥 MANAGER   ■ run stopped: max_fix_tries_exhausted (3)

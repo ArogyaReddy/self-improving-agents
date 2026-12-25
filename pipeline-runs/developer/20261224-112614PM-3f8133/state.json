@@ -1,0 +1,82 @@
+{
+  "run_id": "20261224-112614PM-3f8133",
+  "created_at_utc": "2026-12-25T04:26:14.117287+00:00",
+  "status": "STOPPED",
+  "mode": "quick",
+  "target": "repo",
+  "runtime": "claude",
+  "cli_version": "2.1.197 (Claude Code)",
+  "model": "claude-sonnet-5",
+  "playbook_path": "pipeline/skills/developer-playbook/SKILL.md",
+  "playbook_hash": "e0b41525030f455e4319e2605a9ff4c96e5d7dfaee56d171e2777f920397dc13",
+  "base_commit": "ff5acade52dd3600e0a06d06d464ce3506e037dc",
+  "tries": 3,
+  "total_cost_usd": 3.550141,
+  "total_credits": 0.0,
+  "input_tokens": 4036740,
+  "output_tokens": 39890,
+  "calls": [
+    {
+      "role": "developer",
+      "session_id": "5179a038-16a6-406c-b0c7-618bd8afa9f4",
+      "resume": false,
+      "cost_usd": 1.462154,
+      "credits": 0.0,
+      "input_tokens": 2224155,
+      "output_tokens": 22546
+    },
+    {
+      "role": "developer",
+      "session_id": "5179a038-16a6-406c-b0c7-618bd8afa9f4",
+      "resume": true,
+      "cost_usd": 0.706557,
+      "credits": 0.0,
+      "input_tokens": 653722,
+      "output_tokens": 2123
+    },
+    {
+      "role": "reviewer",
+      "session_id": "55da337b-b1db-40bb-8875-d69b0602315f",
+      "resume": false,
+      "cost_usd": 0.717478,
+      "credits": 0.0,
+      "input_tokens": 765420,
+      "output_tokens": 12676
+    },
+    {
+      "role": "developer",
+      "session_id": "5179a038-16a6-406c-b0c7-618bd8afa9f4",
+      "resume": true,
+      "cost_usd": 0.663952,
+      "credits": 0.0,
+      "input_tokens": 393443,
+      "output_tokens": 2545
+    }
+  ],
+  "findings": [
+    {
+      "kind": "script-failure",
+      "message": "Changed protected paths: ['.claude/agents/pipeline-advisor.md']",
+      "location": ".claude/agents/pipeline-advisor.md",
+      "try": 1,
+      "source": "script"
+    },
+    {
+      "kind": "broke-existing",
+      "message": "pipeline/agents/pipeline-advisor.md and .github/agents/pipeline-advisor.agent.md were both updated with the new 'Rule Proposals for a Reported Miss' section, but .claude/agents/pipeline-advisor.md (also listed in scope_paths) was left untouched and still only has the original 4-point Hard Rules section. This breaks the repo's canonical-agent mirror invariant enforced by tools/sync_runtimes.py: running `python3 tools/sync_runtimes.py --check` against the real repo would now report drift for pipeline-advisor.md. Since the live Claude Code CLI discovers subagents from .claude/agents/*.md, the actual Advisor subagent definition used outside this pipeline's own ClaudeAdapter (which reads pipeline/agents/ directly) is stale and missing the new instructions.",
+      "location": ".claude/agents/pipeline-advisor.md",
+      "try": 2,
+      "source": "reviewer"
+    },
+    {
+      "kind": "script-failure",
+      "message": "Changed protected paths: ['.claude/agents/pipeline-advisor.md']",
+      "location": ".claude/agents/pipeline-advisor.md",
+      "try": 3,
+      "source": "script"
+    }
+  ],
+  "modified_existing_tests": [],
+  "branch": null,
+  "stop_reason": "max_fix_tries_exhausted (3)"
+}

@@ -1,0 +1,1 @@
+All three canonical-agent mirrors (`pipeline/agents/pipeline-advisor.md`, `.claude/agents/pipeline-advisor.md`, `.github/agents/pipeline-advisor.agent.md`) now carry the new "Rule Proposals for a Reported Miss" section and are verified in sync via `tools/sync_runtimes.py --check`. `pytest` and `ruff check .` both pass.

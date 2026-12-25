@@ -1,0 +1,23 @@
+[
+  {
+    "kind": "script-failure",
+    "message": "Changed protected paths: ['.claude/agents/pipeline-advisor.md']",
+    "location": ".claude/agents/pipeline-advisor.md",
+    "try": 1,
+    "source": "script"
+  },
+  {
+    "kind": "broke-existing",
+    "message": "pipeline/agents/pipeline-advisor.md and .github/agents/pipeline-advisor.agent.md were both updated with the new 'Rule Proposals for a Reported Miss' section, but .claude/agents/pipeline-advisor.md (also listed in scope_paths) was left untouched and still only has the original 4-point Hard Rules section. This breaks the repo's canonical-agent mirror invariant enforced by tools/sync_runtimes.py: running `python3 tools/sync_runtimes.py --check` against the real repo would now report drift for pipeline-advisor.md. Since the live Claude Code CLI discovers subagents from .claude/agents/*.md, the actual Advisor subagent definition used outside this pipeline's own ClaudeAdapter (which reads pipeline/agents/ directly) is stale and missing the new instructions.",
+    "location": ".claude/agents/pipeline-advisor.md",
+    "try": 2,
+    "source": "reviewer"
+  },
+  {
+    "kind": "script-failure",
+    "message": "Changed protected paths: ['.claude/agents/pipeline-advisor.md']",
+    "location": ".claude/agents/pipeline-advisor.md",
+    "try": 3,
+    "source": "script"
+  }
+]
