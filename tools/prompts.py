@@ -78,6 +78,11 @@ def developer_prompt(
 def reviewer_prompt(task_plan: dict[str, Any], diff_text: str, target: str = "practice") -> str:
     cut = "\n(diff truncated: read the files)" if len(diff_text) > DIFF_LIMIT else ""
     where = f"{PROJECT_CONTEXT}\n\n" if target == "project" else ""
+    if target == "repo":
+        where = (
+            "Copies of agents and skills under .claude/ are written at delivery: do not ask "
+            "for them.\n\n"
+        )
     return (
         f"{where}Review the workspace changes against this task specification and diff. Return "
         "passed=true with issues=[] only if every criterion is satisfied:\n\n"

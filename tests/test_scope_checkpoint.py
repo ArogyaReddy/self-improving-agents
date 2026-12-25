@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -73,6 +74,39 @@ class ScopeCheckpointTests(unittest.TestCase):
             stopped = run_pipeline_continue(repo, fake, state["run_id"], decision_yes=False)
             self.assertEqual(stopped["status"], "STOPPED")
             self.assertEqual(stopped["stop_reason"], "manager_refused_scope")
+
+
+class ProtectedPathTests(unittest.TestCase):
+    def test_a_task_naming_a_protected_file_stops_before_any_agent(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stderr(io.StringIO()):
+            repo = init_mini_repo(Path(tmp))
+            task = Path(tmp) / "task.json"
+            plan = {**PLAN, "scope_paths": ["tools/a.py", ".claude/agents/x.md"]}
+            task.write_text(json.dumps(plan), encoding="utf-8")
+            fake = FakeRuntimeAdapter()
+            state = run_pipeline_start(
+                repo_root=repo, adapter=fake, quick=True, task_file=task, target="repo"
+            )
+            self.assertEqual(state["status"], "STOPPED")
+            self.assertIn(".claude/agents/x.md", state["stop_reason"])
+            self.assertEqual(fake.calls, [])
+
+    def test_a_refused_retry_keeps_the_last_good_patch(self) -> None:
+        def then_protected(work: Path, call: int, resume: bool) -> dict[str, Any]:
+            add_note(work, call, resume)
+            if resume:
+                (work / "conftest.py").write_text("x = 1\n", encoding="utf-8")
+            return {"text": "done"}
+
+        bad = {"passed": False, "summary": "no", "issues": [
+            {"kind": "missed-requirement", "message": "more", "location": "."}]}
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stderr(io.StringIO()):
+            repo = init_mini_repo(Path(tmp))
+            fake = FakeRuntimeAdapter(developer_fn=then_protected, reviewer_outputs=[bad])
+            state = run_pipeline_start(repo_root=repo, adapter=fake, goal="note", lite=True)
+            self.assertEqual(state["status"], "STOPPED")
+            patch = repo / "pipeline-runs" / "developer" / state["run_id"] / "diff.patch"
+            self.assertIn("# note", patch.read_text(encoding="utf-8"))
 
 
 class StoppedSessionTests(unittest.TestCase):

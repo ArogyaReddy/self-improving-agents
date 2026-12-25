@@ -55,6 +55,7 @@ from tools.workspace_checks import (
     ensure_clean,
     export_workspace,
     get_head_commit,
+    is_protected,
     materialize_throwaway_copy,
     run_script_checks,
 )
@@ -604,6 +605,13 @@ def _execute_build_phase(
     state["status"] = "RUNNING"
     save_run_state(run_dir, state)
 
+    if state.get("target") == "repo":
+        if locked := [f for f in task_plan["scope_paths"] if is_protected(f)]:
+            reason = f"the task lists protected files no run may change: {locked}"
+            return _finalize_stopped(
+                adapter, repo_root, run_dir, state, reason, add_script_finding=True
+            )
+
     with tempfile.TemporaryDirectory() as tmp:
         tmp_root = Path(tmp)
         base_practice = tmp_root / "base_practice"
@@ -686,7 +694,10 @@ def _execute_build_phase(
                     notes.append("- passed" if check.passed else "- FAILED, back to developer")
                 last_diff = check.diff_text
                 state["modified_existing_tests"] = check.modified_existing_tests
-                (run_dir / "diff.patch").write_bytes(last_diff.encode("utf-8", "surrogateescape"))
+                if last_diff:  # a refused diff is empty: keep the last one that was not
+                    (run_dir / "diff.patch").write_bytes(
+                        last_diff.encode("utf-8", "surrogateescape")
+                    )
 
                 outside = [p for p in check.changed_paths if p not in task_plan["scope_paths"]]
                 if not lite and outside and check.issues[0]["message"].startswith("Out-of-scope"):
