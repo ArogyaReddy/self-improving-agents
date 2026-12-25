@@ -1,7 +1,7 @@
 ---
 name: pipeline
 description: Start or continue the Self-Improving Agent Pipeline (`tools/pipeline.py`) for a planned task, a `--quick` fix, or a Manager `--continue` checkpoint.
-argument-hint: "[--quick] [--runtime claude|copilot] [--target practice|repo] [--task <file> | --goal \"<what to build>\"] | --continue <run-id> --yes|--no"
+argument-hint: "[--full] [--project <path>] [--quick] [--runtime claude|copilot] [--target practice|repo] [--task <file> | --goal \"<what to build>\"] | --continue <run-id> --yes|--no"
 ---
 # Pipeline Start Skill (`/pipeline`)
 
@@ -11,9 +11,17 @@ argument-hint: "[--quick] [--runtime claude|copilot] [--target practice|repo] [-
 
 Run `python3 tools/pipeline.py` using Bash with the arguments the user supplied:
 
-- **Planned task (default — Planner + Analyzer run first, then pause for Manager GO):**
+- **Lite run (default: Developer, checks, Reviewer. No Planner, no GO):**
   ```bash
   python3 tools/pipeline.py --goal "<user request>"
+  ```
+- **Full run (`--full`: Planner and Analyzer, then pause for your GO, then Developer, checks, Reviewer):** use it when the user asks for planning or for the whole chain.
+  ```bash
+  python3 tools/pipeline.py --full --goal "<user request>"
+  ```
+- **Another git repository (`--project`; works with both of the above and with `--continue`):** the result is a `task/<run-id>` branch there, records are under `~/.axon/pipeline/`.
+  ```bash
+  python3 tools/pipeline.py --project <path to repo> --goal "<user request>"
   ```
 - **Quick fix (`--quick` — skips Planner & Analyzer using a task JSON file):**
   ```bash

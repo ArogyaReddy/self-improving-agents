@@ -7,8 +7,11 @@ import argparse
 import datetime as dt
 import hashlib
 import json
+import os
 import re
+import shlex
 import shutil
+import subprocess
 import sys
 import tempfile
 import uuid
@@ -482,7 +485,8 @@ def run_pipeline_start(
         state["status"] = "WAITING_FOR_GO"
         save_run_state(run_dir, state)
         progress.say("manager", "⏸ waiting for you: read plan.md, then --continue with --yes/--no")
-        update_review_doc(repo_root)
+        if target != "project":
+            update_review_doc(repo_root)
         return state
 
     return _execute_build_phase(
@@ -634,6 +638,7 @@ def _execute_build_phase(
                         scope_paths=None if lite else task_plan["scope_paths"],
                         expected_test_changes=task_plan.get("expected_test_changes", []),
                         target=target,
+                        deps_dir=repo_root if target == "project" else None,
                     )
                     notes.append("- passed" if check.passed else "- FAILED, back to developer")
                 last_diff = check.diff_text
@@ -727,14 +732,20 @@ def _execute_build_phase(
 
                 # All checks, Reviewer, and Tester passed! Deliver diff to task/<run_id> branch.
                 branch_name = f"task/{state['run_id']}"
-                deliver_diff_to_branch(
-                    repo_root=repo_root,
-                    base_commit=state["base_commit"],
-                    branch_name=branch_name,
-                    diff_text=last_diff,
-                    task_title=task_plan["title"],
-                    target=target,
-                )
+                try:
+                    deliver_diff_to_branch(
+                        repo_root=repo_root,
+                        base_commit=state["base_commit"],
+                        branch_name=branch_name,
+                        diff_text=last_diff,
+                        task_title=task_plan["title"],
+                        target=target,
+                    )
+                except subprocess.CalledProcessError as exc:
+                    reason = os.fsdecode(exc.stderr or b"").strip()[:300]
+                    return _finalize_stopped(
+                        adapter, repo_root, run_dir, state, f"delivery_failed: {reason}"
+                    )
                 state["status"] = "DONE"
                 state["branch"] = branch_name
                 progress.say("manager", f"⏸ run done, waiting for you to merge {branch_name}")
@@ -887,7 +898,8 @@ def main() -> int:
     if result["status"] == "WAITING_FOR_GO":
         print(f"Plan:    {run_dir / 'plan.md'}")
         print(f"Task:    {run_dir / 'task.json'}")
-        print(f"Next:    python3 tools/pipeline.py --continue {run_id} --yes   (or --no)")
+        again = f" --project {shlex.quote(str(project_root))}" if project_root else ""
+        print(f"Next:    python3 tools/pipeline.py --continue {run_id}{again} --yes   (or --no)")
     elif result["status"] == "DONE":
         print(f"Branch:  {result['branch']} (ready for `git merge {result['branch']}`)")
         if result.get("modified_existing_tests"):

@@ -130,11 +130,10 @@ class LiteProjectRunTests(unittest.TestCase):
             self.assertEqual(git(repo, "status", "--porcelain").strip(), "")
 
     def test_project_runs_root_is_scoped_to_the_pipeline_home(self) -> None:  # AC3
-        with tempfile.TemporaryDirectory() as tmp:
-            repo = small_js_repo(tmp)
-            self.assertEqual(
-                project_runs_root(repo), PIPELINE_HOME / repo.resolve().name / "runs"
-            )
+        runs = project_runs_root(Path("/some/where/project"))
+        self.assertEqual(runs.name, "runs")
+        self.assertEqual(runs.parent.parent, PIPELINE_HOME)
+        self.assertRegex(runs.parent.name, r"^project-[0-9a-f]{8}$")
 
 
 @needs_host

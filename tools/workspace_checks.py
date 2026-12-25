@@ -161,7 +161,7 @@ class ScriptCheckOutcome:
 def ensure_clean(repo_root: Path, target: str = "practice") -> None:
     paths = ["practice-repo"] if target == "practice" else [".", ":(exclude)pipeline-runs"]
     res = subprocess.run(
-        ["git", "status", "--porcelain", "--", *paths],
+        ["git", *SAFE_GIT, "status", "--porcelain", "--untracked-files=normal", "--", *paths],
         cwd=repo_root,
         capture_output=True,
         text=True,
@@ -220,6 +220,7 @@ def create_temp_practice_git_repo(source_practice_dir: Path, dest_dir: Path) -> 
     shutil.copytree(
         source_practice_dir,
         dest_dir,
+        symlinks=True,  # following one would copy host files into the agent's workspace
         ignore=shutil.ignore_patterns("__pycache__", ".pytest_cache", "*.pyc", ".DS_Store"),
     )
     subprocess.run(["git", "init", "-q", "-b", "main"], cwd=dest_dir, check=True)
@@ -241,7 +242,10 @@ def capture_diff_and_changed_paths(
     return diff_text, paths
 
 
-def _diff_work_tree(work_dir: Path, base_dir: Path) -> tuple[str, list[str], list[str]]:
+def _diff_work_tree(
+    work_dir: Path, base_dir: Path, drop_ignored: bool = False
+) -> tuple[str, list[str], list[str]]:
+    """`drop_ignored` leaves out new files that the base commit's ignore rules name."""
     with tempfile.TemporaryDirectory() as tmp:
         git_dir = Path(tmp) / "git"
         tree = Path(tmp) / "tree"
@@ -260,6 +264,8 @@ def _diff_work_tree(work_dir: Path, base_dir: Path) -> tuple[str, list[str], lis
         git(clean_base, "add", "-A", "-f")
         base = git(clean_base, "write-tree").decode().strip()
         shutil.copytree(work_dir, tree, ignore=_not_copied, symlinks=True)
+        if drop_ignored:
+            _drop_ignored(git, clean_base, tree)
         git(tree, "read-tree", "--empty")
         git(tree, "add", "-A", "-f")
         new = git(tree, "write-tree").decode().strip()
@@ -275,6 +281,25 @@ def _diff_work_tree(work_dir: Path, base_dir: Path) -> tuple[str, list[str], lis
         if meta.split()[1] in (b"120000", b"160000"):
             links.append(path)
     return diff.decode("utf-8", "surrogateescape"), sorted(paths), sorted(links)
+
+
+def _drop_ignored(git: Any, base: Path, tree: Path) -> None:
+    """Delete from `tree` the new files the base's ignore rules name (secrets, caches)."""
+    for path in tree.rglob("*"):
+        rel = path.relative_to(tree)
+        if (path.is_dir() and not path.is_symlink()) or path.name == ".gitignore":
+            continue
+        twin = base / rel
+        if not os.path.lexists(twin):
+            try:
+                twin.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(path, twin, follow_symlinks=False)
+            except OSError:
+                continue  # a file where the base has a folder: nothing to look up
+    listed = git(base, "ls-files", "-z", "--others", "--ignored", "--exclude-standard")
+    for name in listed.split(b"\0"):
+        if name:
+            (tree / os.fsdecode(name)).unlink(missing_ok=True)
 
 
 def materialize_throwaway_copy(base_practice_dir: Path, diff_text: str, dest_dir: Path) -> None:
@@ -387,7 +412,9 @@ def run_script_checks(
                 changed_paths=[],
                 issues=[{"kind": "script-failure", "message": str(exc), "location": "."}],
             )
-    diff_text, changed_paths, links = _diff_work_tree(temp_repo, base_practice_dir)
+    diff_text, changed_paths, links = _diff_work_tree(
+        temp_repo, base_practice_dir, drop_ignored=project is not None
+    )
     existing_base_tests = {
         p.relative_to(base_practice_dir).as_posix()
         for p in (base_practice_dir / "tests").rglob("test_*.py")

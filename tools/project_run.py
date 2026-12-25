@@ -2,18 +2,23 @@
 
 from __future__ import annotations
 
+import hashlib
+import os
 import subprocess
+import tempfile
 from pathlib import Path
 
 from tools.project_config import load_project_config
-from tools.workspace_checks import ensure_clean
+from tools.workspace_checks import ensure_clean, export_workspace, get_head_commit
 
 PIPELINE_HOME = Path.home() / ".axon" / "pipeline"
 
 
 def project_runs_root(project_root: Path) -> Path:
     """Where this project's run records live, outside both the project and this repo."""
-    return PIPELINE_HOME / project_root.resolve().name / "runs"
+    root = project_root.resolve()
+    tag = hashlib.sha256(str(root).encode()).hexdigest()[:8]  # two repos may share a name
+    return PIPELINE_HOME / f"{root.name}-{tag}" / "runs"
 
 
 def validate_project_target(project_root: Path) -> None:
@@ -33,4 +38,49 @@ def validate_project_target(project_root: Path) -> None:
     if not project_root.samefile(top):  # a diff made below the top lands nothing on the branch
         raise RuntimeError(f"--project must be the top folder of its git repository: {top}")
     ensure_clean(project_root, "project")
-    load_project_config(project_root)
+    if _git(project_root, "show-ref", "refs/heads/task"):
+        raise RuntimeError("a branch named 'task' blocks task/<run_id>: rename it first")
+    with tempfile.TemporaryDirectory() as tmp:
+        export = Path(tmp).resolve() / "export"
+        export_workspace(project_root, get_head_commit(project_root), export, "project")
+        _require_faithful(project_root, export)
+        load_project_config(export)  # the committed config is what will judge the change
+
+
+def _git(root: Path, *args: str) -> bytes:
+    return subprocess.run(["git", *args], cwd=root, capture_output=True, check=False).stdout
+
+
+def _require_faithful(root: Path, export: Path) -> None:
+    """The agents' copy must be the commit, file for file, with no link leading out of it."""
+    escaping: list[str] = []
+    differing: list[str] = []
+    for entry in _git(root, "ls-tree", "-r", "-z", "HEAD").split(b"\0"):
+        if not entry:
+            continue
+        meta, name = entry.split(b"\t", 1)
+        mode, _kind, oid = meta.decode().split()
+        rel = os.fsdecode(name)
+        path = export / rel
+        if mode == "160000":
+            raise RuntimeError(f"submodules are not supported yet: {rel}")
+        if mode == "120000":
+            if not path.is_symlink():
+                differing.append(rel)
+            elif os.path.isabs(os.readlink(path)) or not path.resolve().is_relative_to(export):
+                escaping.append(rel)
+            continue
+        if path.is_symlink() or not path.is_file():
+            differing.append(rel)
+            continue
+        data = path.read_bytes()
+        algorithm = hashlib.sha1 if len(oid) == 40 else hashlib.sha256
+        if algorithm(b"blob %d\0" % len(data) + data).hexdigest() != oid:
+            differing.append(rel)
+    if escaping:
+        raise RuntimeError(f"a symbolic link leads out of the repository: {escaping[:5]}")
+    if differing:
+        raise RuntimeError(
+            "these files do not export as committed (export-ignore, export-subst, line-ending "
+            f"rules or a pipeline-runs/ folder): {differing[:5]}"
+        )
