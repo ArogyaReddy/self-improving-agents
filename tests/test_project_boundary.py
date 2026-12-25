@@ -98,6 +98,69 @@ class BoundaryTests(unittest.TestCase):
             commit(repo, ".gitattributes", "tests/** export-ignore\n")
             self.assert_refused(repo, "tests/add.test.js")
 
+    def test_files_ignored_only_locally_are_not_delivered(self) -> None:
+        def with_secret(work: Path, call: int, resume: bool) -> dict[str, Any]:
+            (work / "local.secret").write_text("x", encoding="utf-8")
+            return patch_lib(work, call, resume)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = small_js_repo(tmp)
+            (repo / ".git" / "info").mkdir(exist_ok=True)
+            (repo / ".git" / "info" / "exclude").write_text("*.secret\n", encoding="utf-8")
+            state = run(repo, tmp, with_secret)
+            self.assertEqual(state["status"], "DONE", state.get("findings"))
+            names = git(repo, "ls-tree", "-r", "--name-only", state["branch"]).split()
+            self.assertNotIn("local.secret", names)
+
+    def test_a_packages_own_dependencies_are_available_to_the_checks(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = small_js_repo(tmp)
+            commit(repo, ".gitignore", "node_modules/\n")
+            commit(repo, "packages/a/use.js", "require('dep');\n")
+            commit(repo, "check.js", "require('./packages/a/use.js');\n")
+            dep = repo / "packages" / "a" / "node_modules" / "dep"
+            dep.mkdir(parents=True)
+            (dep / "index.js").write_text("", encoding="utf-8")
+            state = run(repo, tmp)
+            self.assertEqual(state["status"], "DONE", state.get("findings"))
+
+    def test_line_endings_git_would_rewrite_are_refused_up_front(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = small_js_repo(tmp)
+            (repo / "win.txt").write_bytes(b"a\r\nb\r\n")
+            git(repo, "add", "win.txt")
+            git(repo, "commit", "-qm", "crlf")
+            commit(repo, ".gitattributes", "* text=auto\n")
+            self.assert_refused(repo, "line endings.*win.txt")
+
+    def test_a_repo_without_a_commit_says_so(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            git(Path(tmp), "init", "-q")
+            self.assert_refused(Path(tmp), "has no commit")
+
+    def test_the_repos_own_excludes_file_is_honoured(self) -> None:
+        def with_secret(work: Path, call: int, resume: bool) -> dict[str, Any]:
+            (work / "local.secret").write_text("x", encoding="utf-8")
+            return patch_lib(work, call, resume)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = small_js_repo(tmp)
+            (Path(tmp) / "mine").write_text("*.secret\n", encoding="utf-8")
+            git(repo, "config", "core.excludesFile", str(Path(tmp) / "mine"))
+            state = run(repo, tmp, with_secret)
+            self.assertEqual(state["status"], "DONE", state.get("findings"))
+            names = git(repo, "ls-tree", "-r", "--name-only", state["branch"]).split()
+            self.assertNotIn("local.secret", names)
+
+    def test_autocrlf_counts_as_rewriting_line_endings(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = small_js_repo(tmp)
+            (repo / "win.txt").write_bytes(b"a\r\nb\r\n")
+            git(repo, "add", "win.txt")
+            git(repo, "commit", "-qm", "crlf")
+            git(repo, "config", "core.autocrlf", "input")
+            self.assert_refused(repo, "line endings.*win.txt")
+
     def test_a_branch_named_task_is_refused(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo = small_js_repo(tmp)

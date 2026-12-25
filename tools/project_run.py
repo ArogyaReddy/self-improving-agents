@@ -37,7 +37,11 @@ def validate_project_target(project_root: Path) -> None:
     top = Path(res.stdout.strip())
     if not project_root.samefile(top):  # a diff made below the top lands nothing on the branch
         raise RuntimeError(f"--project must be the top folder of its git repository: {top}")
+    if not _git(project_root, "rev-parse", "--verify", "--quiet", "HEAD"):
+        raise RuntimeError(f"--project {project_root} has no commit to work from")
     ensure_clean(project_root, "project")
+    if rewritten := _rewritten_line_endings(project_root):
+        raise RuntimeError(f"git would rewrite the line endings of these files: {rewritten[:5]}")
     if _git(project_root, "show-ref", "refs/heads/task"):
         raise RuntimeError("a branch named 'task' blocks task/<run_id>: rename it first")
     with tempfile.TemporaryDirectory() as tmp:
@@ -49,6 +53,19 @@ def validate_project_target(project_root: Path) -> None:
 
 def _git(root: Path, *args: str) -> bytes:
     return subprocess.run(["git", *args], cwd=root, capture_output=True, check=False).stdout
+
+
+def _rewritten_line_endings(root: Path) -> list[str]:
+    """Files committed with CRLF that the repo's attributes say to store as LF."""
+    autocrlf = _git(root, "config", "--get", "core.autocrlf").strip() in (b"true", b"input")
+    found = []
+    for entry in _git(root, "ls-files", "--eol", "-z").split(b"\0"):
+        info, _, name = entry.partition(b"\t")
+        stored, _, attributes = os.fsdecode(info).partition("attr/")
+        converts = "-text" not in attributes and ("text" in attributes or autocrlf)
+        if converts and ("i/crlf" in stored or "i/mixed" in stored):
+            found.append(os.fsdecode(name))
+    return found
 
 
 def _require_faithful(root: Path, export: Path) -> None:

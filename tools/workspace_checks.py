@@ -243,7 +243,7 @@ def capture_diff_and_changed_paths(
 
 
 def _diff_work_tree(
-    work_dir: Path, base_dir: Path, drop_ignored: bool = False
+    work_dir: Path, base_dir: Path, drop_ignored: bool = False, checkout: Path | None = None
 ) -> tuple[str, list[str], list[str]]:
     """`drop_ignored` leaves out new files that the base commit's ignore rules name."""
     with tempfile.TemporaryDirectory() as tmp:
@@ -265,7 +265,7 @@ def _diff_work_tree(
         base = git(clean_base, "write-tree").decode().strip()
         shutil.copytree(work_dir, tree, ignore=_not_copied, symlinks=True)
         if drop_ignored:
-            _drop_ignored(git, clean_base, tree)
+            _drop_ignored(git, clean_base, tree, _local_excludes(checkout))
         git(tree, "read-tree", "--empty")
         git(tree, "add", "-A", "-f")
         new = git(tree, "write-tree").decode().strip()
@@ -283,7 +283,25 @@ def _diff_work_tree(
     return diff.decode("utf-8", "surrogateescape"), sorted(paths), sorted(links)
 
 
-def _drop_ignored(git: Any, base: Path, tree: Path) -> None:
+def _local_excludes(checkout: Path | None) -> list[Path]:
+    """The checkout's own ignore files, which no commit carries."""
+    if checkout is None:
+        return []
+    found = []
+    for args in (
+        ("rev-parse", "--git-path", "info/exclude"),
+        ("config", "--path", "--get", "core.excludesFile"),
+    ):
+        res = subprocess.run(
+            ["git", *args], cwd=checkout, capture_output=True, text=True, check=False
+        )
+        path = checkout / res.stdout.strip()
+        if res.returncode == 0 and path.is_file():
+            found.append(path)
+    return found
+
+
+def _drop_ignored(git: Any, base: Path, tree: Path, excludes: Sequence[Path] = ()) -> None:
     """Delete from `tree` the new files the base's ignore rules name (secrets, caches)."""
     for path in tree.rglob("*"):
         rel = path.relative_to(tree)
@@ -296,7 +314,8 @@ def _drop_ignored(git: Any, base: Path, tree: Path) -> None:
                 shutil.copy2(path, twin, follow_symlinks=False)
             except OSError:
                 continue  # a file where the base has a folder: nothing to look up
-    listed = git(base, "ls-files", "-z", "--others", "--ignored", "--exclude-standard")
+    extra = [f"--exclude-from={path}" for path in excludes]
+    listed = git(base, "ls-files", "-z", "--others", "--ignored", "--exclude-standard", *extra)
     for name in listed.split(b"\0"):
         if name:
             (tree / os.fsdecode(name)).unlink(missing_ok=True)
@@ -315,12 +334,21 @@ def materialize_throwaway_copy(base_practice_dir: Path, diff_text: str, dest_dir
 
 
 def _clone_dependencies(deps_dir: Path | None, copy: Path) -> None:
-    """Give a check copy its own `node_modules`; an APFS clone costs almost nothing."""
-    source = deps_dir / "node_modules" if deps_dir else None
-    if source is None or not source.is_dir():
+    """Give a check copy its own `node_modules` folders; an APFS clone costs almost nothing."""
+    if deps_dir is None:
+        return
+    for folder, names, _files in os.walk(deps_dir):
+        if "node_modules" in names:
+            rel = Path(folder).relative_to(deps_dir)
+            if (copy / rel).is_dir() and not (copy / rel).is_symlink():
+                _clone_folder(Path(folder) / "node_modules", copy / rel / "node_modules")
+        names[:] = [n for n in names if n not in ("node_modules", ".git")]
+
+
+def _clone_folder(source: Path, target: Path) -> None:
+    if not source.is_dir():
         return
     source = source.resolve()  # copying a link would leave the commands outside the copy
-    target = copy / "node_modules"
     if target.is_symlink() or target.is_file():
         target.unlink()
     shutil.rmtree(target, ignore_errors=True)
@@ -413,7 +441,7 @@ def run_script_checks(
                 issues=[{"kind": "script-failure", "message": str(exc), "location": "."}],
             )
     diff_text, changed_paths, links = _diff_work_tree(
-        temp_repo, base_practice_dir, drop_ignored=project is not None
+        temp_repo, base_practice_dir, drop_ignored=project is not None, checkout=deps_dir
     )
     existing_base_tests = {
         p.relative_to(base_practice_dir).as_posix()
