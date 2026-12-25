@@ -159,7 +159,11 @@ def build_sbpl_profile(
 
 
 def build_check_profile(
-    project_root: Path, work_root: Path, python_bin: str, write_dirs: Sequence[Path] = ()
+    project_root: Path,
+    work_root: Path,
+    python_bin: str,
+    write_dirs: Sequence[Path] = (),
+    read_dirs: Sequence[Path] = (),
 ) -> str:
     """Profile for running agent-written code in script checks: no secrets, no internet."""
     deny_read = [
@@ -168,7 +172,7 @@ def build_check_profile(
         Path("/private/tmp"),
         Path("/Users/Shared"),
     ]
-    allow_read = [*python_read_paths(python_bin), ENV_ROOT]
+    allow_read = [*python_read_paths(python_bin), ENV_ROOT, *read_dirs]
     roots = [_fixed_folder(p) for p in (work_root, *write_dirs)]
     return f"""(version 1)
 (allow default)

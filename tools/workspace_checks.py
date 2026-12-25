@@ -7,10 +7,12 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from tools.project_config import ProjectConfig, ProjectConfigError, load_project_config
 from tools.sandbox_profile import build_check_profile, build_clean_env, run_sandboxed
 from tools.sync_runtimes import render_agent_markdown
 
@@ -44,9 +46,11 @@ PROTECTED_STEMS = (
     "tools/egress_proxy",
     "tools/workspace_checks",
     "tools/interpreter",
+    "tools/project_config",
     "tools/sync_runtimes",
     "tools/__init__",
     "tests/test_hardening",
+    "tests/test_project_checks",
     "tests/test_sandbox_profile",
     "tests/support",
 )
@@ -91,7 +95,21 @@ def _not_copied(_folder: str, names: list[str]) -> list[str]:
     return [n for n in names if n.lower() in CACHE_NAMES or n.lower().endswith(".pyc")]
 
 
-def run_confined(cmd: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
+def _node_install() -> list[Path]:
+    """The folder Node runs from, unless reading it would open up the whole home folder."""
+    node = shutil.which("node", path=build_clean_env()["PATH"])
+    if not node:
+        return []
+    root = Path(node).resolve().parent.parent
+    home = Path.home().resolve()
+    # Home itself or a folder directly in it (~/.local, ~/.asdf) would expose far more than
+    # Node. The command then fails to start, which is visible.
+    return [] if home.is_relative_to(root) or root.parent == home else [root]
+
+
+def run_confined(
+    cmd: list[str], cwd: Path, read_dirs: Sequence[Path] = ()
+) -> subprocess.CompletedProcess[str]:
     """Run a command over agent-written code without access to secrets or the network.
 
     sandbox-exec cannot nest. PIPELINE_CONFINED is only set for processes already inside it.
@@ -121,7 +139,9 @@ def run_confined(cmd: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
                 )
             profile = scratch / "check.sb"
             profile.write_text(
-                build_check_profile(PROJECT_ROOT, cwd, PYTHON_BIN, write_dirs=[scratch]),
+                build_check_profile(
+                    PROJECT_ROOT, cwd, PYTHON_BIN, write_dirs=[scratch], read_dirs=read_dirs
+                ),
                 encoding="utf-8",
             )
             return run_sandboxed(profile, cwd, cmd, env=env, timeout_sec=CHECK_TIMEOUT_SEC)
@@ -269,6 +289,77 @@ def materialize_throwaway_copy(base_practice_dir: Path, diff_text: str, dest_dir
         )
 
 
+def _clone_dependencies(deps_dir: Path | None, copy: Path) -> None:
+    """Give a check copy its own `node_modules`; an APFS clone costs almost nothing."""
+    source = deps_dir / "node_modules" if deps_dir else None
+    if source is None or not source.is_dir():
+        return
+    source = source.resolve()  # copying a link would leave the commands outside the copy
+    target = copy / "node_modules"
+    if target.is_symlink() or target.is_file():
+        target.unlink()
+    shutil.rmtree(target, ignore_errors=True)
+    if subprocess.run(["/bin/cp", "-cR", str(source), str(target)], check=False).returncode:
+        shutil.rmtree(target, ignore_errors=True)
+        shutil.copytree(source, target, symlinks=True)
+
+
+def _failed_command(project: ProjectConfig, copy: Path) -> str | None:
+    """Run the verify commands in order; describe the first one that fails."""
+    for command in project.commands:
+        res = run_confined(["/bin/sh", "-c", command], copy, read_dirs=_node_install())
+        if res.returncode != 0:
+            out = f"{res.stdout}\n{res.stderr}".strip()
+            if len(out) > 1400:  # the cause is often at one end, the summary at the other
+                out = f"{out[:700]}\n...\n{out[-700:]}"
+            return f"`{command}` exited {res.returncode}:\n{out}"
+    return None
+
+
+def _project_issue(
+    project: ProjectConfig,
+    base_dir: Path,
+    diff_text: str,
+    base_tests: set[str],
+    expected_test_changes: list[dict[str, Any]],
+    deps_dir: Path | None,
+) -> dict[str, str] | None:
+    """Verify the change as written, then again with the base commit's tests put back."""
+    with tempfile.TemporaryDirectory() as check_tmp:
+        candidate = Path(check_tmp) / "candidate"
+        materialize_throwaway_copy(base_dir, diff_text, candidate)
+        _clone_dependencies(deps_dir, candidate)
+        failure = _failed_command(project, candidate)
+        if failure:
+            return {"kind": "missed-requirement", "message": failure, "location": "."}
+        if not base_tests:
+            return None
+
+        restored = Path(check_tmp) / "base_tests_check"
+        materialize_throwaway_copy(base_dir, diff_text, restored)
+        exempt = {
+            item.get("test_name", "").split("::")[0].strip() for item in expected_test_changes
+        }
+        added = {
+            p.relative_to(restored).as_posix()
+            for p in restored.rglob("*")
+            if p.is_file() and project.is_test(p.relative_to(restored).as_posix())
+        }
+        for rel in (added | base_tests) - exempt:
+            (restored / rel).unlink(missing_ok=True)
+            if rel in base_tests:
+                (restored / rel).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(base_dir / rel, restored / rel)
+        _clone_dependencies(deps_dir, restored)
+        failure = _failed_command(project, restored)
+        if failure:
+            message = f"With the base tests restored, {failure}"
+            if removed := sorted(added - base_tests - exempt):
+                message += f"\nNew test-folder files were left out of this run: {removed[:10]}"
+            return {"kind": "broke-existing", "message": message, "location": "."}
+    return None
+
+
 def run_script_checks(
     temp_repo: Path,
     base_practice_dir: Path,
@@ -276,14 +367,38 @@ def run_script_checks(
     expected_test_changes: list[dict[str, Any]],
     hidden_tests_dir: Path | None = None,
     target: str = "practice",
+    deps_dir: Path | None = None,
 ) -> ScriptCheckOutcome:
-    """Run scope, ruff, candidate pytest, base-commit pytest, and optional hidden tests."""
+    """Run scope, ruff, candidate pytest, base-commit pytest, and optional hidden tests.
+
+    A `project` target runs its own verify commands instead of ruff and pytest; `deps_dir` is
+    a checkout whose `node_modules` those commands may use.
+    """
+    project: ProjectConfig | None = None
+    if target == "project":
+        if hidden_tests_dir is not None:
+            raise ValueError("Hidden tests are not supported for a project target yet")
+        try:
+            project = load_project_config(base_practice_dir)
+        except ProjectConfigError as exc:
+            return ScriptCheckOutcome(
+                passed=False,
+                diff_text="",
+                changed_paths=[],
+                issues=[{"kind": "script-failure", "message": str(exc), "location": "."}],
+            )
     diff_text, changed_paths, links = _diff_work_tree(temp_repo, base_practice_dir)
     existing_base_tests = {
         p.relative_to(base_practice_dir).as_posix()
         for p in (base_practice_dir / "tests").rglob("test_*.py")
         if p.is_file()
     }
+    if project:
+        existing_base_tests = {
+            p.relative_to(base_practice_dir).as_posix()
+            for p in base_practice_dir.rglob("*")
+            if p.is_file() and project.is_test(p.relative_to(base_practice_dir).as_posix())
+        }
     modified_existing_tests = [p for p in changed_paths if p in existing_base_tests]
 
     if not changed_paths:
@@ -306,8 +421,10 @@ def run_script_checks(
         for p in changed_paths
         if (target == "repo" and is_protected(p))
         or p.casefold().rsplit("/", 1)[-1] in PROTECTED_NAMES
-        or p.casefold().split("/")[0].removesuffix(".py") in SHADOW_NAMES
+        or (not project and p.casefold().split("/")[0].removesuffix(".py") in SHADOW_NAMES)
     ]
+    if project:
+        refused += project.refused(changed_paths, base_practice_dir, temp_repo)
     if links or refused:
         reason = (
             f"A symbolic link may not be added or changed: {links}"
@@ -343,6 +460,28 @@ def run_script_checks(
                     "location": out_of_scope[0],
                 }
             ],
+        )
+
+    if project:
+        try:
+            issue = _project_issue(
+                project,
+                base_practice_dir,
+                diff_text,
+                existing_base_tests,
+                expected_test_changes,
+                deps_dir,
+            )
+        except (OSError, shutil.Error, subprocess.CalledProcessError) as exc:
+            # The diff is untrusted: one that the copies cannot be built from fails the check.
+            message = f"Could not set up the check copy from this diff: {exc}"[:700]
+            issue = {"kind": "script-failure", "message": message, "location": "."}
+        return ScriptCheckOutcome(
+            passed=issue is None,
+            diff_text=diff_text,
+            changed_paths=changed_paths,
+            modified_existing_tests=modified_existing_tests,
+            issues=[issue] if issue else [],
         )
 
     with tempfile.TemporaryDirectory() as check_tmp:
