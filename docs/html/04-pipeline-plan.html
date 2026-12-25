@@ -54,7 +54,7 @@ nav.toc{background:#f6f8fa;border:1px solid #d0d7de;border-radius:6px;padding:.6
 <tr>
 <td>Tester</td>
 <td>Uses the running app as a real user would</td>
-<td><code>--full</code> and <code>--quick</code> runs; lite runs only when a web page changes</td>
+<td>Every task, after the Reviewer passes</td>
 <td>New every time</td>
 <td>Nothing</td>
 </tr>
@@ -151,7 +151,7 @@ nav.toc{background:#f6f8fa;border:1px solid #d0d7de;border-radius:6px;padding:.6
   S --&gt;|no| F
   S --&gt;|yes| R{&quot;Reviewer, on a copy: issues?&quot;}
   R --&gt;|yes| F[&quot;Same Developer session fixes (max 3)&quot;]
-  R --&gt;|no| Q{&quot;Tester, on a copy: issues? (lite: web page changes only)&quot;}
+  R --&gt;|no| Q{&quot;Tester, on a copy: issues?&quot;}
   Q --&gt;|yes| F
   F --&gt; S
   F --&gt;|3 tries used| Z
@@ -219,7 +219,7 @@ nav.toc{background:#f6f8fa;border:1px solid #d0d7de;border-radius:6px;padding:.6
 <li><strong>Not tested:</strong> a Copilot repo run (the workspace also holds <code>.github/agents/</code>).</li>
 </ul>
 <h3>3.5 Cost: lite runs are the default</h3>
-<p><code>--goal</code> alone runs Developer, the free script checks and Reviewer, with no plan and no GO. The Developer starts on Haiku at low effort and moves to the default model after a failed check; the Reviewer runs at low effort unless the change is risky (pipeline core, data, more than 5 files) or a check has failed. The Tester runs only when a web page changes. <code>docs/</code> is left out of repo workspaces unless the goal names it. <code>--full</code> gives the planned flow. Lite runs do not count toward the Advisor trigger, because the playbook is measured on the default model. The Haiku start applies to Claude only.</p>
+<p><code>--goal</code> alone runs Developer, the free script checks and Reviewer, with no plan and no GO. The Developer starts on Haiku at low effort and moves to the default model after a failed check; the Reviewer runs at low effort unless the change is risky (pipeline core, data, more than 5 files) or a check has failed. The Tester runs after the Reviewer passes, for every change. <code>docs/</code> is left out of repo workspaces unless the goal names it. <code>--full</code> gives the planned flow. Lite runs do not count toward the Advisor trigger, because the playbook is measured on the default model. The Haiku start applies to Claude only.</p>
 <p>Measured, one run each: a skill-documentation change went from $1.07 to $0.10, and the run-ID change from $2.28 to $0.19. Planner alone had cost $0.42, which is why it is no longer a default step.</p>
 <p><strong>Consequence:</strong> the improvement loop now learns only from <code>--full</code> and <code>--quick</code> runs.</p>
 <h3>3.6 Catching misses and learning from them</h3>
@@ -274,6 +274,7 @@ nav.toc{background:#f6f8fa;border:1px solid #d0d7de;border-radius:6px;padding:.6
 <td>Later sessions of that role receive accepted rules; rejected ones do not come back</td>
 </tr>
 </tbody></table>
+<p>Command: <code>python3 tools/pipeline.py --report-miss &lt;run-id&gt; --kind &lt;issue kind&gt; --goal &quot;&lt;what was missed&gt;&quot;</code>, then <code>--continue &lt;run-id&gt; --yes|--no</code>.</p>
 <p>Limits: these rules are approved by the Manager only, with no benchmark replay (there is no benchmark for the Planner, Analyzer or Tester). The benchmarked Developer playbook loop in 3.3 is unchanged. The Reviewer file stays locked and gets no rules. Cost and time per run go up, because the Tester now always runs.</p>
 <h2 id="4-pipeline">4. Pipeline</h2>
 <p>Plain Python scripts control the order, retries and records. They use no tokens. Each agent is a CLI session of the chosen runtime (section 4.1): new with <code>claude -p</code> or <code>copilot -p</code>, fixes by resuming that session.</p>
@@ -479,9 +480,9 @@ nav.toc{background:#f6f8fa;border:1px solid #d0d7de;border-radius:6px;padding:.6
 <td>3</td>
 </tr>
 <tr>
-<td><strong>Lite, passes first time:</strong> Developer, Reviewer (plus Tester for a web page change)</td>
-<td>2 (3)</td>
-<td>2 (3)</td>
+<td><strong>Lite, passes first time:</strong> Developer, Reviewer, Tester</td>
+<td>3</td>
+<td>3</td>
 </tr>
 <tr>
 <td><strong>Quick worst case:</strong> 3 + 3 fix tries</td>

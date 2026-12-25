@@ -152,6 +152,8 @@ Added after the `--project` work: an approved plan shipped a file leak that the 
 | Advisor | After a reported miss, proposes one short rule for the Planner, Analyzer, Developer or Tester, and pauses | The run is `WAITING_FOR_APPROVAL` with the rule and its reason |
 | Manager | `--continue <run-id> --yes` adds the rule to `pipeline/rules/<role>.md`; `--no` records it in `pipeline-rejected-changes/` | Later sessions of that role receive accepted rules; rejected ones do not come back |
 
+Command: `python3 tools/pipeline.py --report-miss <run-id> --kind <issue kind> --goal "<what was missed>"`, then `--continue <run-id> --yes|--no`.
+
 Limits: these rules are approved by the Manager only, with no benchmark replay (there is no benchmark for the Planner, Analyzer or Tester). The benchmarked Developer playbook loop in 3.3 is unchanged. The Reviewer file stays locked and gets no rules. Cost and time per run go up, because the Tester now always runs.
 
 ## 4. Pipeline

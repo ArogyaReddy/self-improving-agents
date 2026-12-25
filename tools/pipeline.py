@@ -27,6 +27,7 @@ if __name__ == "__main__":
     ensure_supported_python()
 
 from tools import progress
+from tools.learn import approve_rule, propose_rule, reject_rule
 from tools.progress import run_agent
 from tools.project_run import project_runs_root, validate_project_target
 from tools.prompts import developer_prompt, planner_prompt, reviewer_prompt, tester_prompt
@@ -43,7 +44,9 @@ from tools.runtimes import (
 from tools.schemas import (
     ANALYZER_SCHEMA,
     CHECKER_SCHEMA,
+    ISSUE_KINDS,
     PLANNER_SCHEMA,
+    SchemaValidationError,
     validate_analyzer_output,
     validate_checker_output,
     validate_task_plan,
@@ -577,6 +580,9 @@ def run_pipeline_continue(
             resume_diff=(run_dir / "diff.patch").read_bytes().decode("utf-8", "surrogateescape"),
         )
 
+    if status == "WAITING_FOR_APPROVAL" and "rule_proposal" in state:
+        return _resume_rule_checkpoint(run_dir, state, decision_yes)
+
     if status in {"WAITING_FOR_LOCK", "WAITING_FOR_APPROVAL"}:
         from tools.improve import resume_improvement_checkpoint
 
@@ -589,6 +595,89 @@ def run_pipeline_continue(
         )
 
     raise RuntimeError(f"Run {run_id} is in status '{status}' and is not awaiting --continue.")
+
+
+def report_miss(
+    repo_root: Path,
+    adapter: Any,
+    run_id: str,
+    kind: str,
+    goal: str,
+    runs_root: Path | None = None,
+    pipeline_root: Path | None = None,
+) -> dict[str, Any]:
+    """Record a Manager-reported miss on a finished run, then ask the Advisor for one rule.
+
+    `pipeline_root` is this pipeline's own repo (ROOT), where its agent rules live, whether the
+    run itself targeted practice, repo or an external --project.
+    """
+    if kind not in ISSUE_KINDS:
+        raise ValueError(f"--kind must be one of {ISSUE_KINDS}, got {kind!r}")
+    if not goal or not goal.strip():
+        raise ValueError('--report-miss requires a non-empty --goal "<what was missed>"')
+
+    repo_root = repo_root.resolve()
+    pipeline_root = (pipeline_root or ROOT).resolve()
+    runs_dir = runs_root or (repo_root / "pipeline-runs" / "developer")
+    run_dir = runs_dir / run_id
+    state_file = run_dir / "state.json"
+    if not state_file.is_file():
+        raise FileNotFoundError(f"Unknown run_id '{run_id}' (missing {state_file})")
+
+    state = json.loads(state_file.read_text(encoding="utf-8"))
+    status = state.get("status")
+    if status not in {"DONE", "STOPPED"}:
+        raise RuntimeError(
+            f"Run {run_id} is '{status}': only a DONE or STOPPED run can report a miss "
+            "(finish it or --continue it first)"
+        )
+
+    _show_status_in(run_dir)
+    message = goal.strip()
+    finding = {"kind": kind, "message": message, "location": "manager-report", "source": "manager"}
+    state.setdefault("findings", []).append(finding)
+    save_run_state(run_dir, state)
+    progress.say("manager", f"miss recorded ({kind}): {message}")
+
+    task_plan = json.loads((run_dir / "task.json").read_text(encoding="utf-8"))
+    adapter.external_project = False  # the Advisor rule is about this repo's own agents
+    try:
+        proposal = propose_rule(pipeline_root, adapter, message, task_plan)
+    except (RuntimeStoppedError, SchemaValidationError, AssertionError) as exc:
+        progress.say("manager", f"✖ no rule proposed, finding kept: {exc}")
+        return state
+
+    state["rule_proposal"] = proposal
+    state["rule_previous_status"] = status
+    state["rule_pipeline_root"] = str(pipeline_root)
+    state["status"] = "WAITING_FOR_APPROVAL"
+    save_run_state(run_dir, state)
+    progress.say(
+        "manager",
+        f"⏸ waiting for you: {proposal['role']} rule - {proposal['summary']}",
+    )
+    return state
+
+
+def _resume_rule_checkpoint(
+    run_dir: Path, state: dict[str, Any], decision_yes: bool
+) -> dict[str, Any]:
+    """Handle `--continue <run_id> --yes|--no` for a reported-miss rule proposal."""
+    proposal = state.pop("rule_proposal")
+    pipeline_root = Path(state.pop("rule_pipeline_root"))
+    state["status"] = state.pop("rule_previous_status")
+    if decision_yes:
+        approve_rule(pipeline_root, proposal["role"], proposal["rule"])
+        progress.say(
+            "manager",
+            "rule added: commit pipeline/rules/"
+            f"{proposal['role']}.md to keep it",
+        )
+    else:
+        reject_rule(pipeline_root, proposal["role"], proposal["rule"])
+        progress.say("manager", "rule rejected and logged, nothing written to pipeline/rules/")
+    save_run_state(run_dir, state)
+    return state
 
 
 def _execute_build_phase(
@@ -868,10 +957,26 @@ def main() -> int:
         default=None,
         help="Run against this external git repository instead of --target.",
     )
-    parser.add_argument("--goal", default=None, help="Task goal text for planned mode.")
+    parser.add_argument(
+        "--goal",
+        default=None,
+        help="Task goal text for planned mode, or the miss text for --report-miss.",
+    )
     parser.add_argument("--task", type=Path, default=None, help="Path to task JSON file.")
     parser.add_argument(
         "--continue", dest="continue_run_id", default=None, help="Run ID to resume."
+    )
+    parser.add_argument(
+        "--report-miss",
+        dest="report_miss_run_id",
+        default=None,
+        help="Run ID to record a miss found after it finished (with --kind and --goal).",
+    )
+    parser.add_argument(
+        "--kind",
+        choices=list(ISSUE_KINDS),
+        default=None,
+        help="Issue kind for --report-miss.",
     )
     decision = parser.add_mutually_exclusive_group()
     decision.add_argument("--yes", action="store_true", help="Approve Manager checkpoint.")
@@ -887,7 +992,10 @@ def main() -> int:
     args = parser.parse_args()
 
     session_usd, task_usd = default_limits(
-        planned=bool(args.full or args.quick or args.task or args.continue_run_id)
+        planned=bool(
+            args.full or args.quick or args.task or args.continue_run_id
+            or args.report_miss_run_id
+        )
     )
     if args.session_budget_usd is None:
         args.session_budget_usd = session_usd
@@ -900,6 +1008,37 @@ def main() -> int:
     repo_root = project_root or ROOT
     runs_root = project_runs_root(project_root) if project_root else None
     runs_dir = runs_root or (ROOT / "pipeline-runs" / "developer")
+
+    if args.report_miss_run_id:
+        if args.continue_run_id:
+            parser.error("--report-miss cannot be combined with --continue")
+        if not args.kind:
+            parser.error("--report-miss requires --kind <issue kind>")
+        if not args.goal or not args.goal.strip():
+            parser.error('--report-miss requires --goal "<what was missed>"')
+        adapter = build_adapter(args.runtime, args.model, args.session_budget_usd)
+        adapter.timeout_sec = args.session_timeout_sec
+        result = report_miss(
+            repo_root=repo_root,
+            adapter=adapter,
+            run_id=args.report_miss_run_id,
+            kind=args.kind,
+            goal=args.goal,
+            runs_root=runs_root,
+        )
+        print(f"Run ID:  {result['run_id']}")
+        print(f"Status:  {result['status']}")
+        if result["status"] == "WAITING_FOR_APPROVAL" and result.get("rule_proposal"):
+            rp = result["rule_proposal"]
+            print(f"Role:     {rp['role']}")
+            print(f"Rule:     {rp['rule']}")
+            print(f"Summary:  {rp['summary']}")
+            print(f"Rationale: {rp['rationale']}")
+            print(
+                "Next:    python3 tools/pipeline.py --continue "
+                f"{result['run_id']} --yes   (or --no)"
+            )
+        return 0
 
     if args.continue_run_id:
         if not args.yes and not args.no:

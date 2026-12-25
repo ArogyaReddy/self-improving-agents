@@ -43,6 +43,17 @@ Run `python3 tools/pipeline.py` using Bash with the arguments the user supplied:
 
 Relay the script's summary, artifact paths under `pipeline-runs/developer/<run-id>/`, and the exact `--continue` command back to the user without waiting on interactive stdin.
 
+## Report a miss (the pipeline learns a rule)
+
+When the user says a finished run missed something, record it. The Advisor proposes one rule for the Planner, Analyzer, Developer or Tester, and the run pauses for the Manager:
+
+```bash
+python3 tools/pipeline.py --report-miss <run-id> --kind <issue kind> --goal "<what was missed>"
+python3 tools/pipeline.py --continue <run-id> --yes   # or --no
+```
+
+Add `--project <path>` for a project run. `--yes` writes `pipeline/rules/<role>.md`, which then needs committing. Show the user the proposed rule; do not decide for them.
+
 ## Show which agent is working
 
 The script prints a legend, then a line with a coloured badge when each agent starts, every 30 seconds while it works, and when it ends. To show this in chat, run the command in the background with `> <output-file> 2>&1`, then watch that file with the Monitor tool (timeout 1800000 ms):

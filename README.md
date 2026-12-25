@@ -41,6 +41,8 @@ Add `--target repo` to change the pipeline's own code instead of the practice ap
 
 ## How improvement works
 
+**From a miss:** `python3 tools/pipeline.py --report-miss <run-id> --kind <issue kind> --goal "<what was missed>"` asks the Advisor for one rule. You accept it with `--continue <run-id> --yes` (written to `pipeline/rules/`, commit it) or refuse it with `--no`.
+
 ```mermaid
 flowchart LR
   F["Same kind of issue<br/>in 3 tasks"] --> P["Those tasks become<br/>locked benchmark cases<br/>(you check them)"]
