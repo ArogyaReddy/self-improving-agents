@@ -1,0 +1,9 @@
+All changes are within the approved `scope_paths`. Summary of what was implemented:
+
+- **tools/schemas.py**: added `RULE_ROLES`, `MAX_RULE_LEN`, `RULE_PROPOSAL_SCHEMA`, `validate_role_rule`, `validate_rule_proposal`.
+- **tools/learn.py** (new): `propose_rule` runs the advisor once via `tools.progress.run_agent` in a throwaway folder holding only `miss.md`, `task.json`, and a copy of `pipeline-rejected-changes/rules.md`; `approve_rule` appends a rule to `pipeline/rules/<role>.md` idempotently; `reject_rule` logs a rejected rule to `pipeline-rejected-changes/rules.md`. All three validate role/rule first so invalid input writes nothing.
+- **tools/runtimes.py**: added `load_role_rules`, wired into `ClaudeAdapter.build_system_prompt` and `CopilotAdapter.prepare_invocation` so an approved role's rules file (when present) is appended to that role's system prompt only.
+- **pipeline/agents/pipeline-advisor.md** and **.github/agents/pipeline-advisor.agent.md**: added a short "Rule Proposals" section describing this job.
+- **tests/test_learn.py** (new): covers all acceptance criteria using `FakeRuntimeAdapter`.
+
+`pytest` (123 passed, 57 skipped — host-dependent tests) and `ruff check .` both pass clean.

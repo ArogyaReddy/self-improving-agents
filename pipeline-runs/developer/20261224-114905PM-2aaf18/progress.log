@@ -1,0 +1,57 @@
+Who is who:
+  🟦 PLANNER   writes the plan
+  🟪 ANALYZER  checks the plan for blockers
+  🟩 DEVELOPER writes the code
+  ⬜ CHECKS    tests, lint and scope (no AI)
+  🟨 REVIEWER  reviews the change
+  🟧 TESTER    runs the change and tries to break it
+  🟫 ADVISOR   proposes a playbook change
+  🟥 MANAGER   you: approve and merge
+[23:49:05] 🟥 MANAGER   run 20261224-114905PM-2aaf18 - follow with: tail -f /Users/arog/02-ai/self-improving-agents/pipeline-runs/developer/20261224-114905PM-2aaf18/progress.log
+[23:49:06] 🟩 DEVELOPER ▶ started - writes the code
+[23:49:36] 🟩 DEVELOPER … still working (30s, limit 30m)
+[23:50:06] 🟩 DEVELOPER … still working (1m00s, limit 30m)
+[23:50:36] 🟩 DEVELOPER … still working (1m30s, limit 30m)
+[23:51:06] 🟩 DEVELOPER … still working (2m00s, limit 30m)
+[23:51:36] 🟩 DEVELOPER … still working (2m30s, limit 30m)
+[23:52:06] 🟩 DEVELOPER … still working (3m00s, limit 30m)
+[23:52:36] 🟩 DEVELOPER … still working (3m30s, limit 30m)
+[23:53:06] 🟩 DEVELOPER … still working (4m00s, limit 30m)
+[23:53:36] 🟩 DEVELOPER … still working (4m30s, limit 30m)
+[23:54:06] 🟩 DEVELOPER … still working (5m00s, limit 30m)
+[23:54:36] 🟩 DEVELOPER … still working (5m30s, limit 30m)
+[23:55:06] 🟩 DEVELOPER … still working (6m00s, limit 30m)
+[23:55:36] 🟩 DEVELOPER … still working (6m30s, limit 30m)
+[23:56:06] 🟩 DEVELOPER … still working (7m00s, limit 30m)
+[23:56:36] 🟩 DEVELOPER … still working (7m30s, limit 30m)
+[23:57:06] 🟩 DEVELOPER … still working (8m00s, limit 30m)
+[23:57:36] 🟩 DEVELOPER … still working (8m30s, limit 30m)
+[23:57:55] 🟩 DEVELOPER ✔ done in 8m48s ($1.28)
+[23:57:55] ⬜ CHECKS    ▶ started - tests, lint and scope (no AI)
+[23:58:25] ⬜ CHECKS    … still working (30s)
+[23:58:55] ⬜ CHECKS    … still working (1m00s)
+[23:59:25] ⬜ CHECKS    … still working (1m30s)
+[23:59:55] ⬜ CHECKS    … still working (2m00s)
+[00:00:25] ⬜ CHECKS    … still working (2m30s)
+[00:00:55] ⬜ CHECKS    … still working (3m00s)
+[00:01:08] ⬜ CHECKS    ✔ done in 3m13s - passed
+[00:01:08] 🟨 REVIEWER  ▶ started - reviews the change
+[00:01:38] 🟨 REVIEWER  … still working (30s, limit 30m)
+[00:02:08] 🟨 REVIEWER  … still working (1m00s, limit 30m)
+[00:02:38] 🟨 REVIEWER  … still working (1m30s, limit 30m)
+[00:03:08] 🟨 REVIEWER  … still working (2m00s, limit 30m)
+[00:03:38] 🟨 REVIEWER  … still working (2m30s, limit 30m)
+[00:04:08] 🟨 REVIEWER  … still working (3m00s, limit 30m)
+[00:04:25] 🟨 REVIEWER  ✔ done in 3m16s ($0.71)
+[00:04:25] 🟨 REVIEWER  verdict: passed
+[00:04:26] 🟧 TESTER    ▶ started - runs the change and tries to break it
+[00:04:56] 🟧 TESTER    … still working (30s, limit 30m)
+[00:05:26] 🟧 TESTER    … still working (1m00s, limit 30m)
+[00:05:56] 🟧 TESTER    … still working (1m30s, limit 30m)
+[00:06:26] 🟧 TESTER    … still working (2m00s, limit 30m)
+[00:06:56] 🟧 TESTER    … still working (2m30s, limit 30m)
+[00:07:26] 🟧 TESTER    … still working (3m00s, limit 30m)
+[00:07:56] 🟧 TESTER    … still working (3m30s, limit 30m)
+[00:08:26] 🟧 TESTER    … still working (4m00s, limit 30m)
+[00:08:31] 🟧 TESTER    ✔ done in 4m05s ($0.70)
+[00:08:31] 🟥 MANAGER   ⏸ run done, waiting for you to merge task/20261224-114905PM-2aaf18

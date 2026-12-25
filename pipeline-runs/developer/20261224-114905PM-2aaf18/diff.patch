@@ -1,0 +1,387 @@
+diff --git a/.github/agents/pipeline-advisor.agent.md b/.github/agents/pipeline-advisor.agent.md
+index 8a53647..2724bba 100644
+--- a/.github/agents/pipeline-advisor.agent.md
++++ b/.github/agents/pipeline-advisor.agent.md
+@@ -14,3 +14,6 @@ You are **Advisor** (`pipeline-advisor`) in the Self-Improving Agent Pipeline.
+ 2. Propose **exactly one** focused, generalizable rule or checklist item in `SKILL.md` that prevents the triggering failure kind across future tasks.
+ 3. Never hardcode specific check task titles, employee names, or test answers into `SKILL.md`.
+ 4. Keep `SKILL.md` concise and clear, edit `SKILL.md` in place, and output a brief JSON summary with `summary` and `rationale`.
++
++## Rule Proposals (after a reported miss)
++When your workspace instead holds `miss.md`, `task.json` and `rules.md`, this is a rule-proposal job, not a playbook upgrade: read `miss.md` (what was missed), `task.json` (that task's plan) and `rules.md` (rules rejected before — never repeat one), then propose exactly one short, generalizable rule for the Planner, Analyzer, Developer or Tester that would have caught the miss. Do not edit any file. Output JSON with `summary`, `rationale`, `role` (one of `planner`, `analyzer`, `developer`, `tester`) and `rule` — a single line of at most 300 characters.
+diff --git a/pipeline/agents/pipeline-advisor.md b/pipeline/agents/pipeline-advisor.md
+index 2036147..f1bf550 100644
+--- a/pipeline/agents/pipeline-advisor.md
++++ b/pipeline/agents/pipeline-advisor.md
+@@ -15,3 +15,6 @@ You are **Advisor** (`pipeline-advisor`) in the Self-Improving Agent Pipeline.
+ 2. Propose **exactly one** focused, generalizable rule or checklist item in `SKILL.md` that prevents the triggering failure kind across future tasks.
+ 3. Never hardcode specific check task titles, employee names, or test answers into `SKILL.md`.
+ 4. Keep `SKILL.md` concise and clear, edit `SKILL.md` in place, and output a brief JSON summary with `summary` and `rationale`.
++
++## Rule Proposals (after a reported miss)
++When your workspace instead holds `miss.md`, `task.json` and `rules.md`, this is a rule-proposal job, not a playbook upgrade: read `miss.md` (what was missed), `task.json` (that task's plan) and `rules.md` (rules rejected before — never repeat one), then propose exactly one short, generalizable rule for the Planner, Analyzer, Developer or Tester that would have caught the miss. Do not edit any file. Output JSON with `summary`, `rationale`, `role` (one of `planner`, `analyzer`, `developer`, `tester`) and `rule` — a single line of at most 300 characters.
+diff --git a/tests/test_learn.py b/tests/test_learn.py
+new file mode 100644
+index 0000000..a7d2a84
+--- /dev/null
++++ b/tests/test_learn.py
+@@ -0,0 +1,164 @@
++"""Unit tests for tools/learn.py (Advisor rule proposals and role-rule injection)."""
++
++from __future__ import annotations
++
++import shutil
++import tempfile
++import unittest
++from pathlib import Path
++from typing import Any
++
++from tools.learn import approve_rule, propose_rule, reject_rule
++from tools.runtimes import ClaudeAdapter, FakeRuntimeAdapter
++from tools.schemas import SchemaValidationError
++
++ROOT = Path(__file__).resolve().parents[1]
++TASK_PLAN = {"title": "Example task", "goal": "Do the thing."}
++
++
++def setup_repo(tmp_dir: Path) -> Path:
++    repo = tmp_dir / "repo"
++    (repo / "pipeline" / "agents").mkdir(parents=True)
++    for name in ("pipeline-planner.md", "pipeline-developer.md", "pipeline-advisor.md"):
++        shutil.copy2(ROOT / "pipeline" / "agents" / name, repo / "pipeline" / "agents" / name)
++    return repo
++
++
++class ProposeRuleTests(unittest.TestCase):
++    def test_returns_validated_proposal_and_workspace_holds_only_three_inputs(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            repo = setup_repo(Path(tmp))
++            seen_files: list[str] = []
++
++            def advisor_fn(work_dir: Path) -> dict[str, Any]:
++                seen_files.extend(sorted(p.name for p in work_dir.iterdir()))
++                self.assertIn("the miss", (work_dir / "miss.md").read_text(encoding="utf-8"))
++                return {
++                    "summary": "Add a confirmation check",
++                    "rationale": "The miss slipped through with no confirmation step.",
++                    "role": "developer",
++                    "rule": "Always confirm before changing a stored rate.",
++                }
++
++            adapter = FakeRuntimeAdapter(advisor_fn=advisor_fn)
++            proposal = propose_rule(repo, adapter, "the miss happened", TASK_PLAN)
++
++            self.assertEqual(seen_files, ["miss.md", "rules.md", "task.json"])
++            self.assertEqual(proposal["role"], "developer")
++            self.assertEqual(proposal["rule"], "Always confirm before changing a stored rate.")
++
++    def test_invalid_proposal_role_is_rejected(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            repo = setup_repo(Path(tmp))
++
++            def advisor_fn(work_dir: Path) -> dict[str, Any]:
++                return {
++                    "summary": "s",
++                    "rationale": "r",
++                    "role": "reviewer",
++                    "rule": "Some rule.",
++                }
++
++            adapter = FakeRuntimeAdapter(advisor_fn=advisor_fn)
++            with self.assertRaises(SchemaValidationError):
++                propose_rule(repo, adapter, "a miss", TASK_PLAN)
++
++    def test_invalid_proposal_multiline_or_too_long_rule_is_rejected(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            repo = setup_repo(Path(tmp))
++
++            def multiline_fn(work_dir: Path) -> dict[str, Any]:
++                return {
++                    "summary": "s",
++                    "rationale": "r",
++                    "role": "tester",
++                    "rule": "line one\nline two",
++                }
++
++            adapter = FakeRuntimeAdapter(advisor_fn=multiline_fn)
++            with self.assertRaises(SchemaValidationError):
++                propose_rule(repo, adapter, "a miss", TASK_PLAN)
++
++            def too_long_fn(work_dir: Path) -> dict[str, Any]:
++                return {
++                    "summary": "s",
++                    "rationale": "r",
++                    "role": "tester",
++                    "rule": "x" * 301,
++                }
++
++            adapter2 = FakeRuntimeAdapter(advisor_fn=too_long_fn)
++            with self.assertRaises(SchemaValidationError):
++                propose_rule(repo, adapter2, "a miss", TASK_PLAN)
++
++    def test_next_proposal_workspace_contains_the_rejected_log(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            repo = setup_repo(Path(tmp))
++            reject_rule(repo, "tester", "A previously rejected rule.")
++
++            seen_rules_md = {}
++
++            def advisor_fn(work_dir: Path) -> dict[str, Any]:
++                seen_rules_md["text"] = (work_dir / "rules.md").read_text(encoding="utf-8")
++                return {
++                    "summary": "s",
++                    "rationale": "r",
++                    "role": "tester",
++                    "rule": "A different new rule.",
++                }
++
++            adapter = FakeRuntimeAdapter(advisor_fn=advisor_fn)
++            propose_rule(repo, adapter, "a miss", TASK_PLAN)
++            self.assertIn("A previously rejected rule.", seen_rules_md["text"])
++
++
++class ApproveRejectRuleTests(unittest.TestCase):
++    def test_approved_rule_appears_only_in_its_own_role_prompt(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            repo = setup_repo(Path(tmp))
++            approve_rule(repo, "developer", "Always confirm before changing a stored rate.")
++
++            adapter = ClaudeAdapter(project_root=repo, model="claude-sonnet-5")
++            dev_prompt = adapter.build_system_prompt("developer", None)
++            planner_prompt = adapter.build_system_prompt("planner", None)
++
++            self.assertIn("Always confirm before changing a stored rate.", dev_prompt)
++            self.assertNotIn("Always confirm before changing a stored rate.", planner_prompt)
++
++    def test_approving_the_same_rule_twice_writes_it_once(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            repo = setup_repo(Path(tmp))
++            approve_rule(repo, "developer", "Always confirm before changing a stored rate.")
++            path = approve_rule(repo, "developer", "Always confirm before changing a stored rate.")
++
++            lines = path.read_text(encoding="utf-8").splitlines()
++            self.assertEqual(lines.count("Always confirm before changing a stored rate."), 1)
++
++    def test_rejected_rule_is_logged(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            repo = setup_repo(Path(tmp))
++            path = reject_rule(repo, "planner", "Never propose this.")
++            self.assertIn("Never propose this.", path.read_text(encoding="utf-8"))
++            self.assertIn("planner", path.read_text(encoding="utf-8"))
++
++    def test_failure_cases_reject_and_write_nothing(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            repo = setup_repo(Path(tmp))
++
++            with self.assertRaises(SchemaValidationError):
++                approve_rule(repo, "reviewer", "Some rule.")
++            with self.assertRaises(SchemaValidationError):
++                approve_rule(repo, "unknown", "Some rule.")
++            with self.assertRaises(SchemaValidationError):
++                approve_rule(repo, "developer", "line one\nline two")
++            with self.assertRaises(SchemaValidationError):
++                approve_rule(repo, "developer", "x" * 301)
++            with self.assertRaises(SchemaValidationError):
++                reject_rule(repo, "reviewer", "Some rule.")
++
++            self.assertFalse((repo / "pipeline" / "rules").is_dir())
++            self.assertFalse((repo / "pipeline-rejected-changes").is_dir())
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/tools/learn.py b/tools/learn.py
+new file mode 100644
+index 0000000..129ac16
+--- /dev/null
++++ b/tools/learn.py
+@@ -0,0 +1,95 @@
++"""Advisor rule proposals: one-line role rules learned from a reported miss."""
++
++from __future__ import annotations
++
++import datetime as dt
++import json
++import tempfile
++from pathlib import Path
++from typing import Any
++
++from tools.progress import run_agent
++from tools.schemas import RULE_PROPOSAL_SCHEMA, validate_role_rule, validate_rule_proposal
++
++REJECTED_RULES_LOG = "pipeline-rejected-changes/rules.md"
++REJECTED_RULES_HEADER = (
++    "# Rejected Role Rules\n\n"
++    "Every rejected Advisor rule proposal is logged here so it is never proposed again.\n\n"
++    "| Date | Role | Rule |\n"
++    "|---|---|---|\n"
++)
++
++
++def _rejected_rules_path(repo_root: Path) -> Path:
++    path = repo_root / REJECTED_RULES_LOG
++    if not path.is_file():
++        path.parent.mkdir(parents=True, exist_ok=True)
++        path.write_text(REJECTED_RULES_HEADER, encoding="utf-8")
++    return path
++
++
++def propose_rule(
++    repo_root: Path, adapter: Any, miss: str, task_plan: dict[str, Any]
++) -> dict[str, Any]:
++    """Run the Advisor once in a throwaway workspace holding only the miss, the task and the
++    rejected-rules log, and return its validated rule proposal."""
++    rejected_path = _rejected_rules_path(repo_root)
++    with tempfile.TemporaryDirectory() as tmp:
++        tmp_root = Path(tmp)
++        work_dir = tmp_root / "learn_work"
++        work_dir.mkdir(parents=True)
++        (work_dir / "miss.md").write_text(miss.strip() + "\n", encoding="utf-8")
++        (work_dir / "task.json").write_text(
++            json.dumps(task_plan, indent=2) + "\n", encoding="utf-8"
++        )
++        (work_dir / "rules.md").write_bytes(rejected_path.read_bytes())
++
++        prompt = (
++            "A miss was reported after a pipeline run. Read miss.md (what was missed), "
++            "task.json (that run's task plan) and rules.md (rules rejected before; never "
++            "repeat one) in your current directory. Propose exactly one short, generalizable "
++            "rule for the Planner, Analyzer, Developer or Tester that would have caught this "
++            "miss. The rule must be a single line of at most 300 characters. Return JSON with "
++            "'summary', 'rationale', 'role' (one of planner, analyzer, developer, tester) and "
++            "'rule'."
++        )
++        res = run_agent(
++            adapter,
++            role="advisor",
++            prompt=prompt,
++            work_dir=work_dir,
++            session_meta_dir=tmp_root / "meta",
++            resume=False,
++            json_schema=RULE_PROPOSAL_SCHEMA,
++            validator=validate_rule_proposal,
++        )
++        adapter.cleanup_session_transcript(work_dir)
++
++    assert res.structured is not None
++    return res.structured
++
++
++def approve_rule(repo_root: Path, role: str, rule: str) -> Path:
++    """Append `rule` to `pipeline/rules/<role>.md`, once."""
++    validate_role_rule(role, rule)
++    path = repo_root / "pipeline" / "rules" / f"{role}.md"
++    existing = path.read_text(encoding="utf-8") if path.is_file() else ""
++    if rule in existing.splitlines():
++        return path
++    path.parent.mkdir(parents=True, exist_ok=True)
++    with path.open("a", encoding="utf-8") as handle:
++        if existing and not existing.endswith("\n"):
++            handle.write("\n")
++        handle.write(rule + "\n")
++    return path
++
++
++def reject_rule(repo_root: Path, role: str, rule: str) -> Path:
++    """Log a rejected rule proposal so the Advisor never proposes it again."""
++    validate_role_rule(role, rule)
++    path = _rejected_rules_path(repo_root)
++    today = dt.datetime.now(dt.UTC).strftime("%Y-%m-%d")
++    clean_rule = rule.replace("|", "/").strip()
++    with path.open("a", encoding="utf-8") as handle:
++        handle.write(f"| {today} | {role} | {clean_rule} |\n")
++    return path
+diff --git a/tools/runtimes.py b/tools/runtimes.py
+index 2138d61..47d55b4 100644
+--- a/tools/runtimes.py
++++ b/tools/runtimes.py
+@@ -130,6 +130,12 @@ def load_canonical_agent_markdown(project_root: Path, role: str, external: bool
+     return path.read_text(encoding="utf-8")
+ 
+ 
++def load_role_rules(project_root: Path, role: str) -> str:
++    """Rules approved by the Manager for this role (`pipeline/rules/<role>.md`), if any."""
++    path = project_root / "pipeline" / "rules" / f"{role}.md"
++    return path.read_text(encoding="utf-8").strip() if path.is_file() else ""
++
++
+ class ClaudeAdapter:
+     runtime_name = "claude"
+     external_project = False
+@@ -165,6 +171,9 @@ class ClaudeAdapter:
+         body = strip_frontmatter(raw_agent)
+         if playbook_text:
+             body = f"{body}\n\n## Injected Playbook\n{playbook_text.strip()}"
++        rules = load_role_rules(self.project_root, role)
++        if rules:
++            body = f"{body}\n\n## Learned Rules\n{rules}"
+         return body
+ 
+     def build_command(
+@@ -391,6 +400,9 @@ class CopilotAdapter:
+         rendered = render_agent_markdown(raw_agent, "copilot")
+         if playbook_text:
+             rendered = f"{rendered}\n\n## Injected Playbook\n{playbook_text.strip()}\n"
++        rules = load_role_rules(self.project_root, role)
++        if rules:
++            rendered = f"{rendered}\n\n## Learned Rules\n{rules}\n"
+         agent_name = f"pipeline-{role}"
+         agent_file = agents_dir / f"{agent_name}.agent.md"
+         _refuse_links(session_meta_dir, agent_file)
+diff --git a/tools/schemas.py b/tools/schemas.py
+index 9f4b92b..d7e25fe 100644
+--- a/tools/schemas.py
++++ b/tools/schemas.py
+@@ -118,6 +118,21 @@ ADVISOR_SCHEMA: dict[str, Any] = {
+     "additionalProperties": False,
+ }
+ 
++RULE_ROLES: tuple[str, ...] = ("planner", "analyzer", "developer", "tester")
++MAX_RULE_LEN = 300
++
++RULE_PROPOSAL_SCHEMA: dict[str, Any] = {
++    "type": "object",
++    "properties": {
++        "summary": {"type": "string"},
++        "rationale": {"type": "string"},
++        "role": {"type": "string", "enum": list(RULE_ROLES)},
++        "rule": {"type": "string", "maxLength": MAX_RULE_LEN},
++    },
++    "required": ["summary", "rationale", "role", "rule"],
++    "additionalProperties": False,
++}
++
+ PAST_TASK_TESTS_SCHEMA: dict[str, Any] = {
+     "type": "object",
+     "properties": {
+@@ -262,6 +277,30 @@ def validate_advisor_output(data: Any) -> dict[str, Any]:
+     return data
+ 
+ 
++def validate_role_rule(role: Any, rule: Any) -> None:
++    if role not in RULE_ROLES:
++        raise SchemaValidationError(f"Rule role must be one of {RULE_ROLES}, got {role!r}.")
++    if not isinstance(rule, str) or not rule.strip():
++        raise SchemaValidationError("Rule must be a non-empty string.")
++    if "\n" in rule or "\r" in rule:
++        raise SchemaValidationError("Rule must be a single line.")
++    if len(rule) > MAX_RULE_LEN:
++        raise SchemaValidationError(f"Rule exceeds {MAX_RULE_LEN} characters.")
++
++
++def validate_rule_proposal(data: Any) -> dict[str, Any]:
++    if (
++        not isinstance(data, dict)
++        or not isinstance(data.get("summary"), str)
++        or not data["summary"].strip()
++        or not isinstance(data.get("rationale"), str)
++        or not data["rationale"].strip()
++    ):
++        raise SchemaValidationError("Rule proposal requires non-empty 'summary' and 'rationale'.")
++    validate_role_rule(data.get("role"), data.get("rule"))
++    return data
++
++
+ def validate_past_task_tests(data: Any) -> dict[str, Any]:
+     if isinstance(data, dict) and isinstance(data.get("test_filename"), str):
+         data = {**data, "test_filename": data["test_filename"].removeprefix("tests/")}
