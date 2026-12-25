@@ -234,8 +234,24 @@ class FullProjectRunTests(unittest.TestCase):
                 "assumptions": [],
                 "plan_steps": ["Add a comment above exports.add in lib.js."],
             }
+            draft_plan_tree = {
+                "title": draft_plan["title"],
+                "requirement": draft_plan["goal"],
+                "features": [
+                    {
+                        "name": draft_plan["title"],
+                        "stories": [
+                            {
+                                "name": draft_plan["title"],
+                                "acceptance_criteria": draft_plan["acceptance_criteria"],
+                                "tasks": [{**draft_plan, "order": 1}],
+                            }
+                        ],
+                    }
+                ],
+            }
             adapter = FakeRuntimeAdapter(
-                planner_outputs=[draft_plan],
+                planner_outputs=[draft_plan_tree],
                 analyzer_outputs=[{"approved": True, "blockers": [], "notes": []}],
                 developer_fn=developer_patches_lib,
                 reviewer_outputs=[OK],

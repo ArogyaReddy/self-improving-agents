@@ -49,6 +49,7 @@ from tools.schemas import (
     SchemaValidationError,
     validate_analyzer_output,
     validate_checker_output,
+    validate_plan_tree,
     validate_task_plan,
 )
 from tools.workspace_checks import (
@@ -169,6 +170,165 @@ def format_plan_markdown(task_plan: dict[str, Any], analyzer: dict[str, Any] | N
             lines.append(f"- **Note:** {n}")
 
     return "\n".join(lines) + "\n"
+
+
+def flatten_tasks(plan_tree: dict[str, Any]) -> list[dict[str, Any]]:
+    """Every task across the tree, in build order, each paired with its feature/story index.
+
+    Each entry's `task` is the actual dict node inside `plan_tree` (not a copy), so mutating
+    it (e.g. appending scope_paths on a WAITING_FOR_SCOPE resume) mutates the plan tree itself.
+    """
+    flat: list[dict[str, Any]] = []
+    for fi, feature in enumerate(plan_tree["features"]):
+        for si, story in enumerate(feature["stories"]):
+            for task in story["tasks"]:
+                flat.append({"task": task, "feature_index": fi, "story_index": si})
+    flat.sort(key=lambda entry: entry["task"]["order"])
+    return flat
+
+
+def iter_stories(plan_tree: dict[str, Any]) -> Any:
+    """Every story across the tree, each paired with its feature and the two indices."""
+    for fi, feature in enumerate(plan_tree["features"]):
+        for si, story in enumerate(feature["stories"]):
+            yield {"feature_index": fi, "story_index": si, "feature": feature, "story": story}
+
+
+def tree_counts(plan_tree: dict[str, Any]) -> dict[str, int]:
+    stories = [s for item in iter_stories(plan_tree) for s in [item["story"]]]
+    tasks = [t for s in stories for t in s["tasks"]]
+    return {
+        "features": len(plan_tree["features"]),
+        "stories": len(stories),
+        "tasks": len(tasks),
+    }
+
+
+def _is_last_task_of_story(flat: list[dict[str, Any]], idx: int) -> bool:
+    """Assumes each story's tasks are contiguous in the whole-plan `order` sequence."""
+    if idx == len(flat) - 1:
+        return True
+    cur, nxt = flat[idx], flat[idx + 1]
+    return not (
+        nxt["feature_index"] == cur["feature_index"] and nxt["story_index"] == cur["story_index"]
+    )
+
+
+def _story_task_plan(
+    plan_tree: dict[str, Any],
+    story: dict[str, Any],
+    cumulative_scope: list[str],
+    broaden_to_whole_plan: bool,
+) -> dict[str, Any]:
+    """A synthetic task_plan for the story-level Reviewer/Tester pass."""
+    if broaden_to_whole_plan:
+        acceptance_criteria = [
+            ac for item in iter_stories(plan_tree) for ac in item["story"]["acceptance_criteria"]
+        ]
+    else:
+        acceptance_criteria = story["acceptance_criteria"]
+    return {
+        "title": f"{plan_tree['title']}: {story['name']}",
+        "goal": plan_tree["requirement"],
+        "acceptance_criteria": acceptance_criteria,
+        "ui_check_required": any(t.get("ui_check_required") for t in story["tasks"]),
+        "scope_paths": cumulative_scope,
+        "expected_test_changes": [
+            etc for t in story["tasks"] for etc in t.get("expected_test_changes", [])
+        ],
+        "assumptions": [],
+        "plan_steps": [p for t in story["tasks"] for p in t.get("plan_steps", [])],
+    }
+
+
+def _node_marker(status: str) -> str:
+    return {"done": "[x]", "running": "[~]"}.get(status, "[ ]")
+
+
+def format_tree_markdown(
+    plan_tree: dict[str, Any],
+    analyzer: dict[str, Any] | None = None,
+    node_status: dict[str, str] | None = None,
+    max_task_usd: float | None = None,
+) -> str:
+    node_status = node_status or {}
+    counts = tree_counts(plan_tree)
+    lines = [
+        f"# Plan: {plan_tree['title']}",
+        "",
+        f"**Requirement:** {plan_tree['requirement']}",
+        f"**Counts:** {counts['features']} feature(s), {counts['stories']} story/ies, "
+        f"{counts['tasks']} task(s)",
+    ]
+    if max_task_usd is not None:
+        lines.append(f"**Max total spend:** ${max_task_usd:.2f}")
+    lines.extend(["", "## Tree"])
+    for fi, feature in enumerate(plan_tree["features"]):
+        lines.append(
+            f"- {_node_marker(node_status.get(f'feature:{fi}', 'pending'))} "
+            f"Feature: {feature['name']}"
+        )
+        for si, story in enumerate(feature["stories"]):
+            lines.append(
+                f"  - {_node_marker(node_status.get(f'story:{fi}:{si}', 'pending'))} "
+                f"Story: {story['name']}"
+            )
+            for ac in story["acceptance_criteria"]:
+                lines.append(f"    - AC: {ac}")
+            for task in story["tasks"]:
+                task_key = f"task:{task['order']}"
+                lines.append(
+                    f"    - {_node_marker(node_status.get(task_key, 'pending'))} "
+                    f"Task {task['order']}: {task['title']}"
+                )
+                for ac in task["acceptance_criteria"]:
+                    lines.append(f"      - AC: {ac}")
+                for p in task["scope_paths"]:
+                    lines.append(f"      - scope: `{p}`")
+
+    if analyzer:
+        lines.extend(["", "## Analyzer Verdict", f"- **Approved:** `{analyzer['approved']}`"])
+        for b in analyzer.get("blockers", []):
+            lines.append(f"- **Blocker:** {b}")
+        for n in analyzer.get("notes", []):
+            lines.append(f"- **Note:** {n}")
+
+    return "\n".join(lines) + "\n"
+
+
+def _save_tree_progress(
+    run_dir: Path, state: dict[str, Any], plan_tree: dict[str, Any], node_status: dict[str, str]
+) -> None:
+    max_task_usd = (state.get("plan_summary") or {}).get("max_task_usd")
+    (run_dir / "plan.md").write_text(
+        format_tree_markdown(plan_tree, state.get("analyzer"), node_status, max_task_usd),
+        encoding="utf-8",
+    )
+    save_run_state(run_dir, state)
+
+
+def _dispatch_plan_shape(raw: Any) -> tuple[dict[str, Any], bool]:
+    """A plan is a tree when it carries a `features` key, else today's flat task."""
+    if isinstance(raw, dict) and "features" in raw:
+        return validate_plan_tree(raw), True
+    return validate_task_plan(raw), False
+
+
+def _load_validated_plan(run_dir: Path) -> tuple[dict[str, Any], bool]:
+    """A saved `task.json` is a tree plan when it carries a `features` key, else a flat task."""
+    return _dispatch_plan_shape(json.loads((run_dir / "task.json").read_text(encoding="utf-8")))
+
+
+def _validate_planner_structured(raw: Any, role: str) -> tuple[dict[str, Any], bool]:
+    """Validate a fresh Planner reply, tree-shaped or (for compatibility) flat.
+
+    Kept separate from the agent call's own `validator=` so a flat reply is still valid: the
+    right validator (tree vs. flat) can only be chosen after seeing which shape came back.
+    """
+    try:
+        return _dispatch_plan_shape(raw)
+    except SchemaValidationError as exc:
+        raise RuntimeStoppedError(f"invalid_findings_schema ({role}): {exc}") from exc
 
 
 def _show_status_in(run_dir: Path) -> None:
@@ -409,17 +569,16 @@ def run_pipeline_start(
                 session_id=planner_sid,
                 resume=False,
                 json_schema=PLANNER_SCHEMA,
-                validator=validate_task_plan,
                 extra_deny_paths=[an_work],
             )
             _record_call(run_dir, state, p_res, max_task_usd)
             assert p_res.structured is not None
-            task_plan = p_res.structured
+            plan, is_tree = _validate_planner_structured(p_res.structured, "planner")
 
             an_prompt = (
                 "Check this task specification and plan against the workspace. "
                 "Flag ONLY genuine blockers:\n\n"
-                f"{json.dumps(task_plan, indent=2)}"
+                f"{json.dumps(plan, indent=2)}"
             )
             a_res = run_agent(
                 adapter,
@@ -453,16 +612,15 @@ def run_pipeline_start(
                     session_id=planner_sid,
                     resume=True,
                     json_schema=PLANNER_SCHEMA,
-                    validator=validate_task_plan,
                     extra_deny_paths=[an_work],
                 )
                 _record_call(run_dir, state, p_fix, max_task_usd)
                 assert p_fix.structured is not None
-                task_plan = p_fix.structured
+                plan, is_tree = _validate_planner_structured(p_fix.structured, "planner")
 
                 recheck_prompt = (
                     "Re-check ONLY whether your previous blockers are resolved in this updated "
-                    f"plan:\n\n{json.dumps(task_plan, indent=2)}"
+                    f"plan:\n\n{json.dumps(plan, indent=2)}"
                 )
                 a_fix = run_agent(
                 adapter,
@@ -488,11 +646,18 @@ def run_pipeline_start(
             adapter.cleanup_session_transcript(plan_work)
             adapter.cleanup_session_transcript(an_work)
 
-    (run_dir / "task.json").write_text(json.dumps(task_plan, indent=2) + "\n", encoding="utf-8")
-    (run_dir / "plan.md").write_text(
-        format_plan_markdown(task_plan, analyzer_out), encoding="utf-8"
-    )
+    (run_dir / "task.json").write_text(json.dumps(plan, indent=2) + "\n", encoding="utf-8")
     state["analyzer"] = analyzer_out
+    if is_tree:
+        state["plan_summary"] = {**tree_counts(plan), "max_task_usd": max_task_usd}
+        (run_dir / "plan.md").write_text(
+            format_tree_markdown(plan, analyzer_out, max_task_usd=max_task_usd),
+            encoding="utf-8",
+        )
+    else:
+        (run_dir / "plan.md").write_text(
+            format_plan_markdown(plan, analyzer_out), encoding="utf-8"
+        )
 
     if not auto_approve:
         state["status"] = "WAITING_FOR_GO"
@@ -502,11 +667,12 @@ def run_pipeline_start(
             update_review_doc(repo_root)
         return state
 
-    return _execute_build_phase(
+    return _execute_phase(
         repo_root=repo_root,
         run_dir=run_dir,
         state=state,
-        task_plan=task_plan,
+        task_plan=plan,
+        is_tree=is_tree,
         adapter=adapter,
         playbook_text=pb_bytes.decode("utf-8"),
         max_task_usd=max_task_usd,
@@ -537,17 +703,16 @@ def run_pipeline_continue(
     if status == "WAITING_FOR_GO":
         if not decision_yes:
             return _finalize_stopped(adapter, repo_root, run_dir, state, "manager_no_go")
-        task_plan = validate_task_plan(
-            json.loads((run_dir / "task.json").read_text(encoding="utf-8"))
-        )
+        task_plan, is_tree = _load_validated_plan(run_dir)
         pb_path = repo_root / state["playbook_path"]
         pb_text = pb_path.read_text(encoding="utf-8")
         try:
-            return _execute_build_phase(
+            return _execute_phase(
                 repo_root=repo_root,
                 run_dir=run_dir,
                 state=state,
                 task_plan=task_plan,
+                is_tree=is_tree,
                 adapter=adapter,
                 playbook_text=pb_text,
                 max_task_usd=max_task_usd,
@@ -562,18 +727,40 @@ def run_pipeline_continue(
     if status == "WAITING_FOR_SCOPE":
         if not decision_yes:
             return _finalize_stopped(adapter, repo_root, run_dir, state, "manager_refused_scope")
-        task_plan = validate_task_plan(
-            json.loads((run_dir / "task.json").read_text(encoding="utf-8"))
-        )
-        task_plan["scope_paths"] += state.pop("out_of_scope")
+        task_plan, is_tree = _load_validated_plan(run_dir)
+        out_of_scope = state.pop("out_of_scope")
+        if is_tree:
+            # current_task_index is only advanced once a task's checks (and, for a story's last
+            # task, its Reviewer/Tester) pass, so it still names the task whose Developer session
+            # produced this out-of-scope file.
+            current_task = flatten_tasks(task_plan)[state.get("current_task_index", 0)]["task"]
+            current_task["scope_paths"] += out_of_scope
+        else:
+            task_plan["scope_paths"] += out_of_scope
         (run_dir / "task.json").write_text(
             json.dumps(task_plan, indent=2) + "\n", encoding="utf-8"
         )
-        return _execute_build_phase(
+        return _execute_phase(
             repo_root=repo_root,
             run_dir=run_dir,
             state=state,
             task_plan=task_plan,
+            is_tree=is_tree,
+            adapter=adapter,
+            playbook_text=(repo_root / state["playbook_path"]).read_text(encoding="utf-8"),
+            max_task_usd=max_task_usd,
+            resume_diff=(run_dir / "diff.patch").read_bytes().decode("utf-8", "surrogateescape"),
+        )
+
+    if status == "STOPPED" and decision_yes and state.get("current_task_index") is not None:
+        plan_tree = validate_plan_tree(
+            json.loads((run_dir / "task.json").read_text(encoding="utf-8"))
+        )
+        return _execute_tree_build_phase(
+            repo_root=repo_root,
+            run_dir=run_dir,
+            state=state,
+            plan_tree=plan_tree,
             adapter=adapter,
             playbook_text=(repo_root / state["playbook_path"]).read_text(encoding="utf-8"),
             max_task_usd=max_task_usd,
@@ -678,6 +865,326 @@ def _resume_rule_checkpoint(
         progress.say("manager", "rule rejected and logged, nothing written to pipeline/rules/")
     save_run_state(run_dir, state)
     return state
+
+
+def _execute_phase(
+    repo_root: Path,
+    run_dir: Path,
+    state: dict[str, Any],
+    task_plan: dict[str, Any],
+    is_tree: bool,
+    adapter: Any,
+    playbook_text: str | None,
+    max_task_usd: float,
+    resume_diff: str | None = None,
+) -> dict[str, Any]:
+    """Dispatch to the tree or flat build phase, whichever the loaded plan shape needs."""
+    if is_tree:
+        return _execute_tree_build_phase(
+            repo_root=repo_root,
+            run_dir=run_dir,
+            state=state,
+            plan_tree=task_plan,
+            adapter=adapter,
+            playbook_text=playbook_text,
+            max_task_usd=max_task_usd,
+            resume_diff=resume_diff,
+        )
+    return _execute_build_phase(
+        repo_root=repo_root,
+        run_dir=run_dir,
+        state=state,
+        task_plan=task_plan,
+        adapter=adapter,
+        playbook_text=playbook_text,
+        max_task_usd=max_task_usd,
+        resume_diff=resume_diff,
+    )
+
+
+def _execute_tree_build_phase(
+    repo_root: Path,
+    run_dir: Path,
+    state: dict[str, Any],
+    plan_tree: dict[str, Any],
+    adapter: Any,
+    playbook_text: str | None,
+    max_task_usd: float,
+    resume_diff: str | None = None,
+) -> dict[str, Any]:
+    """Build every task of the tree in `order`, one Reviewer/Tester pass per finished story.
+
+    `resume_diff` is saved work (from a WAITING_FOR_SCOPE or STOPPED checkpoint) to check first,
+    for the single task at `state['current_task_index']`, without a new Developer session.
+    """
+    state["status"] = "RUNNING"
+    save_run_state(run_dir, state)
+
+    flat = flatten_tasks(plan_tree)
+    if state.get("target") == "repo":
+        for entry in flat:
+            task = entry["task"]
+            if locked := [p for p in task["scope_paths"] if is_protected(p)]:
+                reason = (
+                    f"task {task['order']} ({task['title']}) lists protected files no run may "
+                    f"change: {locked}"
+                )
+                return _finalize_stopped(
+                    adapter, repo_root, run_dir, state, reason, add_script_finding=True
+                )
+
+    node_status: dict[str, str] = state.setdefault("node_status", {})
+    state.setdefault("current_task_index", 0)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_root = Path(tmp)
+        base_practice = tmp_root / "base_practice"
+        target = state.get("target", "practice")
+        export_workspace(repo_root, state["base_commit"], base_practice, target)
+        if target == "repo":
+            playbook_text = None  # the playbook is about Mini-ROLL
+            all_scope = [p for entry in flat for p in entry["task"]["scope_paths"]]
+            wanted = f"{plan_tree['requirement']} {' '.join(all_scope)}"
+            if not DOCS_WANTED.search(wanted):
+                shutil.rmtree(base_practice / "docs", ignore_errors=True)
+        elif target == "project":
+            playbook_text = None  # the playbook is about Mini-ROLL
+
+        dev_work = tmp_root / "dev_work"
+        create_temp_practice_git_repo(base_practice, dev_work)
+        meta_dir = tmp_root / "meta"
+
+        start_index = state.get("current_task_index", 0)
+        cumulative_scope: list[str] = []
+        for entry in flat[:start_index]:
+            cumulative_scope.extend(entry["task"]["scope_paths"])
+
+        last_diff = resume_diff or ""
+        if resume_diff:
+            shutil.rmtree(dev_work)
+            materialize_throwaway_copy(base_practice, resume_diff, dev_work)
+
+        try:
+            idx = start_index
+            while idx < len(flat):
+                entry = flat[idx]
+                task = entry["task"]
+                feature = plan_tree["features"][entry["feature_index"]]
+                story = feature["stories"][entry["story_index"]]
+                cumulative_scope_this_task = cumulative_scope + task["scope_paths"]
+                is_last_of_story = _is_last_task_of_story(flat, idx)
+                is_last_story_overall = idx == len(flat) - 1
+
+                node_status[f"task:{task['order']}"] = "running"
+                _save_tree_progress(run_dir, state, plan_tree, node_status)
+
+                dev_sid = str(uuid.uuid4())
+                feedback_Issues: list[dict[str, str]] = []
+                session_started = False
+                use_resume_diff = bool(resume_diff) and idx == start_index
+                task_done = False
+
+                for attempt in range(1, MAX_FIX_TRIES + 1):
+                    state["tries"] = attempt
+                    is_resume = session_started
+                    if not is_resume:
+                        notes = state.get("analyzer", {}).get("notes", [])
+                        dev_prompt = developer_prompt(task, target, notes)
+                        if feedback_Issues:
+                            dev_prompt += (
+                                "\n\nThe work is already in the workspace. Resolve these:\n"
+                                f"{json.dumps(feedback_Issues, indent=2)}"
+                            )
+                    else:
+                        rerun = (
+                            "this project's verify commands" if target == "project"
+                            else "pytest and ruff"
+                        )
+                        dev_prompt = (
+                            f"Fix attempt {attempt}/{MAX_FIX_TRIES}. Resolve every reported issue "
+                            f"below, stay strictly within scope_paths, and re-run {rerun}:\n\n"
+                            f"{json.dumps(feedback_Issues, indent=2)}"
+                        )
+
+                    if attempt > 1 or not use_resume_diff:
+                        d_res = run_agent(
+                            adapter,
+                            role="developer",
+                            prompt=dev_prompt,
+                            work_dir=dev_work,
+                            session_meta_dir=meta_dir / f"developer_{task['order']}",
+                            session_id=dev_sid,
+                            resume=is_resume,
+                            playbook_text=playbook_text,
+                        )
+                        _record_call(run_dir, state, d_res, max_task_usd)
+                        session_started = True
+
+                    with progress.stage("checks") as notes:
+                        check = run_script_checks(
+                            temp_repo=dev_work,
+                            base_practice_dir=base_practice,
+                            scope_paths=cumulative_scope_this_task,
+                            expected_test_changes=task.get("expected_test_changes", []),
+                            target=target,
+                            deps_dir=repo_root if target == "project" else None,
+                        )
+                        notes.append("- passed" if check.passed else "- FAILED, back to developer")
+                    if check.diff_text:  # a refused diff is empty: keep the last one that was not
+                        last_diff = check.diff_text
+                        (run_dir / "diff.patch").write_bytes(
+                            last_diff.encode("utf-8", "surrogateescape")
+                        )
+                    state["modified_existing_tests"] = check.modified_existing_tests
+
+                    outside = [
+                        p for p in check.changed_paths if p not in cumulative_scope_this_task
+                    ]
+                    if (
+                        outside
+                        and check.issues
+                        and check.issues[0]["message"].startswith("Out-of-scope")
+                    ):
+                        state.update(status="WAITING_FOR_SCOPE", out_of_scope=outside)
+                        save_run_state(run_dir, state)
+                        progress.say(
+                            "manager", f"⏸ waiting for you: the plan did not list {outside}"
+                        )
+                        return state
+
+                    if not check.passed:
+                        for iss in check.issues:
+                            state["findings"].append({**iss, "try": attempt, "source": "script"})
+                        feedback_Issues = check.issues
+                        save_run_state(run_dir, state)
+                        continue
+
+                    if not is_last_of_story:
+                        task_done = True
+                        break
+
+                    # Last task of its story: one Reviewer, then one Tester, on the whole diff.
+                    story_plan = _story_task_plan(
+                        plan_tree, story, cumulative_scope_this_task, is_last_story_overall
+                    )
+                    rev_work = tmp_root / f"rev_work_{task['order']}_{attempt}"
+                    materialize_throwaway_copy(base_practice, last_diff, rev_work)
+                    try:
+                        r_res = run_agent(
+                            adapter,
+                            role="reviewer",
+                            prompt=reviewer_prompt(story_plan, last_diff, target),
+                            work_dir=rev_work,
+                            session_meta_dir=meta_dir / f"reviewer_{task['order']}_{attempt}",
+                            resume=False,
+                            json_schema=CHECKER_SCHEMA,
+                            validator=validate_checker_output,
+                            extra_deny_paths=[dev_work],
+                        )
+                    finally:
+                        adapter.cleanup_session_transcript(rev_work)
+                        shutil.rmtree(rev_work, ignore_errors=True)
+
+                    _record_call(run_dir, state, r_res, max_task_usd)
+                    assert r_res.structured is not None
+                    found = len(r_res.structured["issues"])
+                    progress.say(
+                        "reviewer",
+                        "verdict: passed" if r_res.structured["passed"]
+                        else f"verdict: {found} issue(s), back to developer",
+                    )
+                    if not r_res.structured["passed"]:
+                        rev_issues = r_res.structured["issues"]
+                        for iss in rev_issues:
+                            state["findings"].append(
+                                {**iss, "try": attempt, "source": "reviewer"}
+                            )
+                        feedback_Issues = rev_issues
+                        save_run_state(run_dir, state)
+                        continue
+
+                    test_work = tmp_root / f"test_work_{task['order']}_{attempt}"
+                    materialize_throwaway_copy(base_practice, last_diff, test_work)
+                    try:
+                        t_res = run_agent(
+                            adapter,
+                            role="tester",
+                            prompt=tester_prompt(story_plan, target),
+                            work_dir=test_work,
+                            session_meta_dir=meta_dir / f"tester_{task['order']}_{attempt}",
+                            resume=False,
+                            json_schema=CHECKER_SCHEMA,
+                            validator=validate_checker_output,
+                            extra_deny_paths=[dev_work],
+                        )
+                    finally:
+                        adapter.cleanup_session_transcript(test_work)
+                        shutil.rmtree(test_work, ignore_errors=True)
+
+                    _record_call(run_dir, state, t_res, max_task_usd)
+                    assert t_res.structured is not None
+                    if not t_res.structured["passed"]:
+                        t_issues = t_res.structured["issues"]
+                        for iss in t_issues:
+                            state["findings"].append({**iss, "try": attempt, "source": "tester"})
+                        feedback_Issues = t_issues
+                        save_run_state(run_dir, state)
+                        continue
+
+                    task_done = True
+                    break
+
+                if not task_done:
+                    _keep_partial_work(run_dir, dev_work, base_practice)
+                    return _finalize_stopped(
+                        adapter,
+                        repo_root,
+                        run_dir,
+                        state,
+                        f"max_fix_tries_exhausted ({MAX_FIX_TRIES}) on task {task['order']} "
+                        f"({task['title']})",
+                    )
+
+                cumulative_scope = cumulative_scope_this_task
+                node_status[f"task:{task['order']}"] = "done"
+                if is_last_of_story:
+                    node_status[f"story:{entry['feature_index']}:{entry['story_index']}"] = "done"
+                    if entry["story_index"] == len(feature["stories"]) - 1:
+                        node_status[f"feature:{entry['feature_index']}"] = "done"
+                idx += 1
+                state["current_task_index"] = idx
+                _save_tree_progress(run_dir, state, plan_tree, node_status)
+
+            # Every task built, and the last story's Reviewer/Tester passed: deliver once.
+            branch_name = f"task/{state['run_id']}"
+            try:
+                deliver_diff_to_branch(
+                    repo_root=repo_root,
+                    base_commit=state["base_commit"],
+                    branch_name=branch_name,
+                    diff_text=last_diff,
+                    task_title=plan_tree["title"],
+                    target=target,
+                )
+            except subprocess.CalledProcessError as exc:
+                reason = os.fsdecode(exc.stderr or b"").strip()[:300]
+                return _finalize_stopped(
+                    adapter, repo_root, run_dir, state, f"delivery_failed: {reason}"
+                )
+            state["status"] = "DONE"
+            state["branch"] = branch_name
+            progress.say("manager", f"⏸ run done, waiting for you to merge {branch_name}")
+            save_run_state(run_dir, state)
+            _notify_improvement_trigger(repo_root, run_dir, state, adapter)
+            return state
+        except RuntimeStoppedError as exc:
+            _keep_partial_work(run_dir, dev_work, base_practice)
+            return _finalize_stopped(
+                adapter, repo_root, run_dir, state, str(exc),
+                add_script_finding=_developer_failed(exc), cost_usd=exc.cost_usd,
+            )
+        finally:
+            adapter.cleanup_session_transcript(dev_work)
 
 
 def _execute_build_phase(
@@ -1096,6 +1603,12 @@ def main() -> int:
     if result["status"] == "WAITING_FOR_GO":
         print(f"Plan:    {run_dir / 'plan.md'}")
         print(f"Task:    {run_dir / 'task.json'}")
+        summary = result.get("plan_summary")
+        if summary:
+            print(
+                f"Scope:   {summary['features']} feature(s), {summary['stories']} story/ies, "
+                f"{summary['tasks']} task(s) | max total spend ${summary['max_task_usd']:.2f}"
+            )
         again = f" --project {shlex.quote(str(project_root))}" if project_root else ""
         print(f"Next:    python3 tools/pipeline.py --continue {run_id}{again} --yes   (or --no)")
     elif result["status"] == "WAITING_FOR_SCOPE":

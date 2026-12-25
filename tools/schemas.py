@@ -26,42 +26,48 @@ class SchemaValidationError(ValueError):
     """Raised when an agent session produces unreadable or schema-invalid JSON."""
 
 
-PLANNER_SCHEMA: dict[str, Any] = {
+_EXPECTED_TEST_CHANGES_SCHEMA: dict[str, Any] = {
+    "type": "array",
+    "items": {
+        "type": "object",
+        "properties": {
+            "test_name": {"type": "string"},
+            "reason": {"type": "string"},
+        },
+        "required": ["test_name", "reason"],
+        "additionalProperties": False,
+    },
+}
+
+_ASSUMPTIONS_SCHEMA: dict[str, Any] = {
+    "type": "array",
+    "items": {
+        "type": "object",
+        "properties": {
+            "statement": {"type": "string"},
+            "status": {"type": "string", "enum": ["checked", "untested"]},
+            "verification": {"type": "string"},
+        },
+        "required": ["statement", "status", "verification"],
+        "additionalProperties": False,
+    },
+}
+
+_TASK_SCHEMA: dict[str, Any] = {
     "type": "object",
     "properties": {
+        "order": {"type": "integer"},
         "title": {"type": "string"},
         "goal": {"type": "string"},
         "acceptance_criteria": {"type": "array", "items": {"type": "string"}},
         "ui_check_required": {"type": "boolean"},
         "scope_paths": {"type": "array", "items": {"type": "string"}},
-        "expected_test_changes": {
-            "type": "array",
-            "items": {
-                "type": "object",
-                "properties": {
-                    "test_name": {"type": "string"},
-                    "reason": {"type": "string"},
-                },
-                "required": ["test_name", "reason"],
-                "additionalProperties": False,
-            },
-        },
-        "assumptions": {
-            "type": "array",
-            "items": {
-                "type": "object",
-                "properties": {
-                    "statement": {"type": "string"},
-                    "status": {"type": "string", "enum": ["checked", "untested"]},
-                    "verification": {"type": "string"},
-                },
-                "required": ["statement", "status", "verification"],
-                "additionalProperties": False,
-            },
-        },
+        "expected_test_changes": _EXPECTED_TEST_CHANGES_SCHEMA,
+        "assumptions": _ASSUMPTIONS_SCHEMA,
         "plan_steps": {"type": "array", "items": {"type": "string"}},
     },
     "required": [
+        "order",
         "title",
         "goal",
         "acceptance_criteria",
@@ -71,6 +77,38 @@ PLANNER_SCHEMA: dict[str, Any] = {
         "assumptions",
         "plan_steps",
     ],
+    "additionalProperties": False,
+}
+
+_STORY_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "name": {"type": "string"},
+        "acceptance_criteria": {"type": "array", "items": {"type": "string"}},
+        "tasks": {"type": "array", "items": _TASK_SCHEMA},
+    },
+    "required": ["name", "acceptance_criteria", "tasks"],
+    "additionalProperties": False,
+}
+
+_FEATURE_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "name": {"type": "string"},
+        "stories": {"type": "array", "items": _STORY_SCHEMA},
+    },
+    "required": ["name", "stories"],
+    "additionalProperties": False,
+}
+
+PLANNER_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "title": {"type": "string"},
+        "requirement": {"type": "string"},
+        "features": {"type": "array", "items": _FEATURE_SCHEMA},
+    },
+    "required": ["title", "requirement", "features"],
     "additionalProperties": False,
 }
 
@@ -228,6 +266,53 @@ def validate_task_plan(data: Any) -> dict[str, Any]:
             or not isinstance(item.get("verification"), str)
         ):
             raise SchemaValidationError("Invalid entry in 'assumptions'.")
+    return data
+
+
+def validate_plan_tree(data: Any) -> dict[str, Any]:
+    """A requirement -> feature -> story -> task hierarchy; each task validated as a task plan."""
+    if not isinstance(data, dict):
+        raise SchemaValidationError("Plan tree must be a JSON object.")
+    for str_key in ("title", "requirement"):
+        if not isinstance(data.get(str_key), str) or not data[str_key].strip():
+            raise SchemaValidationError(f"Plan tree missing non-empty '{str_key}'.")
+
+    features = data.get("features")
+    if not isinstance(features, list) or not features:
+        raise SchemaValidationError("Plan tree 'features' must be a non-empty list.")
+
+    orders: list[int] = []
+    for feature in features:
+        if not isinstance(feature, dict) or not isinstance(feature.get("name"), str) \
+                or not feature["name"].strip():
+            raise SchemaValidationError("Each feature needs a non-empty 'name'.")
+        stories = feature.get("stories")
+        if not isinstance(stories, list) or not stories:
+            raise SchemaValidationError(
+                f"Feature '{feature['name']}' needs a non-empty 'stories' list."
+            )
+        for story in stories:
+            if not isinstance(story, dict) or not isinstance(story.get("name"), str) \
+                    or not story["name"].strip():
+                raise SchemaValidationError("Each story needs a non-empty 'name'.")
+            _require_str_list(story, "acceptance_criteria", non_empty=True)
+            tasks = story.get("tasks")
+            if not isinstance(tasks, list) or not tasks:
+                raise SchemaValidationError(
+                    f"Story '{story['name']}' needs a non-empty 'tasks' list."
+                )
+            for task in tasks:
+                validate_task_plan(task)
+                order = task.get("order")
+                if not isinstance(order, int) or isinstance(order, bool):
+                    raise SchemaValidationError("Each task needs an integer 'order'.")
+                orders.append(order)
+
+    if sorted(orders) != list(range(1, len(orders) + 1)):
+        raise SchemaValidationError(
+            f"Task 'order' values must be exactly 1..{len(orders)} with no repeats or gaps; "
+            f"got {sorted(orders)}."
+        )
     return data
 
 

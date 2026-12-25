@@ -18,6 +18,26 @@ from tools.runtimes import AgentCallResult, FakeRuntimeAdapter
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def wrap_as_tree(task_plan: dict[str, Any]) -> dict[str, Any]:
+    """Wrap a flat task dict as the one-feature/one-story/one-task tree the Planner now writes."""
+    return {
+        "title": task_plan["title"],
+        "requirement": task_plan["goal"],
+        "features": [
+            {
+                "name": task_plan["title"],
+                "stories": [
+                    {
+                        "name": task_plan["title"],
+                        "acceptance_criteria": task_plan["acceptance_criteria"],
+                        "tasks": [{**task_plan, "order": 1}],
+                    }
+                ],
+            }
+        ],
+    }
+
+
 def init_mini_repo(tmp_dir: Path) -> Path:
     """Create a disposable git repo holding the folders a pipeline run needs."""
     repo = tmp_dir / "repo"
@@ -111,7 +131,7 @@ class PipelineFlowTests(unittest.TestCase):
                 return {"text": "Implemented bereavement leave knowledge topic and unit test."}
 
             fake = FakeRuntimeAdapter(
-                planner_outputs=[draft_plan_v1, draft_plan_v2],
+                planner_outputs=[wrap_as_tree(draft_plan_v1), wrap_as_tree(draft_plan_v2)],
                 analyzer_outputs=[
                     {
                         "approved": False,

@@ -15,7 +15,7 @@ from tests.test_pipeline import init_mini_repo
 from tools.pipeline import run_pipeline_continue, run_pipeline_start
 from tools.runtimes import FakeRuntimeAdapter
 
-PLAN = {
+FLAT_PLAN = {
     "title": "Add a note",
     "goal": "Add a note to the knowledge data.",
     "acceptance_criteria": ["mini_roll/data.py carries the note."],
@@ -24,6 +24,23 @@ PLAN = {
     "expected_test_changes": [],
     "assumptions": [],
     "plan_steps": ["Add the note."],
+}
+
+PLAN = {
+    "title": FLAT_PLAN["title"],
+    "requirement": FLAT_PLAN["goal"],
+    "features": [
+        {
+            "name": FLAT_PLAN["title"],
+            "stories": [
+                {
+                    "name": FLAT_PLAN["title"],
+                    "acceptance_criteria": FLAT_PLAN["acceptance_criteria"],
+                    "tasks": [{**FLAT_PLAN, "order": 1}],
+                }
+            ],
+        }
+    ],
 }
 
 

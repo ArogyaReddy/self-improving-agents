@@ -91,6 +91,20 @@ flowchart TB
 - **Assumptions are labelled** by the Planner as "checked" (with how) or "untested" (with the step that tests it).
 - **A clean review is not proof.** It lowers the risk. Tests and the M1a proofs settle what reading cannot.
 
+### 3.2a The requirement -> feature -> story -> task hierarchy (`--full`)
+
+A `--full` plan is a tree, not a single task: `title`, `requirement`, and a non-empty `features` list, each feature a non-empty `stories` list, each story a non-empty `acceptance_criteria` list plus a non-empty `tasks` list, and each task today's flat task fields plus a plan-wide integer `order` (`validate_plan_tree` in `tools/schemas.py`). Small work is exactly one feature, one story and one task (`order: 1`), at today's cost; only genuinely separable work gets more than one.
+
+- **Build order:** tasks build in ascending `order` across the whole plan, in one workspace; each task after the first starts with every earlier task's change already applied, under a fresh (not resumed) Developer session. A story's tasks must be contiguous in that `order` sequence.
+- **One dispatch point:** `tools/pipeline.py --continue` (at WAITING_FOR_GO and WAITING_FOR_SCOPE) and `run_pipeline_start`'s `--auto-approve` path all load the saved `task.json` through one helper, `_load_validated_plan`, which detects a tree (a `features` key) and calls `validate_plan_tree`/`_execute_tree_build_phase` instead of `validate_task_plan`/`_execute_build_phase`. Lite and `--quick` runs never produce or load a tree, so they are unaffected.
+- **Whole-tree protected-path check:** before task 1's Developer session starts, a `--target repo` run checks every task's `scope_paths` across the *entire* tree (not just the first task's) and stops immediately, naming the offending task and path, if any of them is protected.
+- **Checkpoint per story, not per task:** every task runs the free script checks (tests, lint, scope) on its own, retried like today up to `MAX_FIX_TRIES` on the same Developer session. Only once every task of a story has passed its checks does one Reviewer and one Tester run, against that story's `acceptance_criteria` (broadened to the whole plan's acceptance criteria only for the plan's last story, which doubles as the final whole-result confirmation). A Reviewer/Tester failure goes back to that story's last task's Developer session, under the same retry cap.
+- **One merge:** the whole plan delivers to one branch with one `deliver_diff_to_branch` call, after the last story's Reviewer and Tester pass, carrying every task's change. No story delivers on its own.
+- **Stuck story:** a story whose tasks never pass Reviewer/Tester within `MAX_FIX_TRIES` ends the whole run STOPPED with that story's findings recorded; it never marks the story or feature done, and never moves on to the next story.
+- **Visible before GO:** the Manager sees the plan's feature/story/task counts and the run's maximum total spend in both the saved state and `plan.md`, before deciding GO.
+- **plan.md as a tree:** `plan.md` renders the requirement and every feature/story/task with a done/running/pending marker, updated as the run progresses from WAITING_FOR_GO through DONE.
+- **Resumable at the task level:** a run stopped partway through the task list (budget, timeout, or `MAX_FIX_TRIES` exhausted on one task) keeps every already-completed task's work. `--continue <run_id> --yes` on a STOPPED tree run (one that got as far as building at least part of the task list) resumes at the first unfinished task, re-checking its saved diff before any new Developer session, without re-running the Developer, Reviewer or Tester of a task already completed.
+
 ### 3.3 Improvement rules
 
 - **Kinds of issue:** `missed-requirement`, `broke-existing`, `stale-state`, `wrong-action`, `missing-confirmation`, `made-up-answer`, `test-gap`, `ui-defect`, `script-failure`, `other`. `other` never triggers. Scripts label their own failures: a failing new or hidden test is `missed-requirement`, a failing base test not listed as expected to change is `broke-existing`, and lint, scope, timeout and crash are `script-failure`. Reviewer and Tester label the rest.

@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from tests.test_pipeline import init_mini_repo
-from tests.test_pipeline_progress import PLAN, add_note
+from tests.test_pipeline_progress import FLAT_PLAN, PLAN, add_note
 from tools.pipeline import run_pipeline_continue, run_pipeline_start
 from tools.runtimes import FakeRuntimeAdapter, RuntimeStoppedError
 
@@ -81,7 +81,7 @@ class ProtectedPathTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stderr(io.StringIO()):
             repo = init_mini_repo(Path(tmp))
             task = Path(tmp) / "task.json"
-            plan = {**PLAN, "scope_paths": ["tools/a.py", ".claude/agents/x.md"]}
+            plan = {**FLAT_PLAN, "scope_paths": ["tools/a.py", ".claude/agents/x.md"]}
             task.write_text(json.dumps(plan), encoding="utf-8")
             fake = FakeRuntimeAdapter()
             state = run_pipeline_start(
