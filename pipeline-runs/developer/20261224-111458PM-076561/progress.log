@@ -1,0 +1,30 @@
+Who is who:
+  🟦 PLANNER   writes the plan
+  🟪 ANALYZER  checks the plan for blockers
+  🟩 DEVELOPER writes the code
+  ⬜ CHECKS    tests, lint and scope (no AI)
+  🟨 REVIEWER  reviews the change
+  🟧 TESTER    runs the change and tries to break it
+  🟫 ADVISOR   proposes a playbook change
+  🟥 MANAGER   you: approve and merge
+[23:14:58] 🟥 MANAGER   run 20261224-111458PM-076561 - follow with: tail -f /Users/arog/02-ai/self-improving-agents/pipeline-runs/developer/20261224-111458PM-076561/progress.log
+[23:14:58] 🟩 DEVELOPER ▶ started - writes the code
+[23:15:28] 🟩 DEVELOPER … still working (30s, limit 30m)
+[23:15:58] 🟩 DEVELOPER … still working (1m00s, limit 30m)
+[23:16:28] 🟩 DEVELOPER … still working (1m30s, limit 30m)
+[23:16:58] 🟩 DEVELOPER … still working (2m00s, limit 30m)
+[23:17:28] 🟩 DEVELOPER … still working (2m30s, limit 30m)
+[23:17:58] 🟩 DEVELOPER … still working (3m00s, limit 30m)
+[23:18:28] 🟩 DEVELOPER … still working (3m30s, limit 30m)
+[23:18:58] 🟩 DEVELOPER … still working (4m00s, limit 30m)
+[23:19:28] 🟩 DEVELOPER … still working (4m30s, limit 30m)
+[23:19:58] 🟩 DEVELOPER … still working (5m00s, limit 30m)
+[23:20:28] 🟩 DEVELOPER … still working (5m30s, limit 30m)
+[23:20:58] 🟩 DEVELOPER … still working (6m00s, limit 30m)
+[23:21:28] 🟩 DEVELOPER … still working (6m30s, limit 30m)
+[23:21:58] 🟩 DEVELOPER … still working (7m00s, limit 30m)
+[23:22:28] 🟩 DEVELOPER … still working (7m30s, limit 30m)
+[23:22:58] 🟩 DEVELOPER … still working (8m00s, limit 30m)
+[23:23:28] 🟩 DEVELOPER … still working (8m30s, limit 30m)
+[23:23:30] 🟩 DEVELOPER ✖ failed after 8m31s: agent_error (developer): error_max_budget_usd
+[23:23:30] 🟥 MANAGER   ■ run stopped: agent_error (developer): error_max_budget_usd
