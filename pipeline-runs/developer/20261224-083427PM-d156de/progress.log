@@ -12,3 +12,14 @@ Who is who:
 [00:40:20] 🟫 ADVISOR   ▶ started - proposes a playbook change
 [00:40:34] 🟫 ADVISOR   ✔ done in 14s ($0.11)
 [00:40:34] 🟥 MANAGER   ⏸ waiting for you: planner rule - Propose a Planner rule requiring explicit untrusted-input/symlink-escape and secret-exclusion handling whenever a plan touches an external/target repository.
+Who is who:
+  🟦 PLANNER   writes the plan
+  🟪 ANALYZER  checks the plan for blockers
+  🟩 DEVELOPER writes the code
+  ⬜ CHECKS    tests, lint and scope (no AI)
+  🟨 REVIEWER  reviews the change
+  🟧 TESTER    runs the change and tries to break it
+  🟫 ADVISOR   proposes a playbook change
+  🟥 MANAGER   you: approve and merge
+[11:58:23] 🟥 MANAGER   run 20261224-083427PM-d156de - follow with: tail -f /Users/arog/02-ai/self-improving-agents/pipeline-runs/developer/20261224-083427PM-d156de/progress.log
+[11:58:23] 🟥 MANAGER   rule added: commit pipeline/rules/planner.md to keep it

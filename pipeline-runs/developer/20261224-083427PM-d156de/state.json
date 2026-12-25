@@ -1,7 +1,7 @@
 {
   "run_id": "20261224-083427PM-d156de",
   "created_at_utc": "2026-12-25T01:34:27.252425+00:00",
-  "status": "WAITING_FOR_APPROVAL",
+  "status": "DONE",
   "mode": "planned",
   "target": "repo",
   "runtime": "claude",
@@ -90,13 +90,5 @@
       "Previous blocker resolved: plan step 7 now explicitly enumerates fixing the `name` variable (target=='project' \u2192 'project', not the Mini-ROLL fallthrough) alongside the PROJECT_CONTEXT prefix, filler text, and closing instruction, and adds a grep check for 'Mini-ROLL'/'mini_roll'/'practice-repo' after implementation. The new AC6 assumption and the test_project_run.py step both call out checking the developer_prompt name value specifically.",
       "Same minor notes as before still stand but are not blockers: state['project_root'] remains write-only/unused elsewhere in the plan, validate_project_target is invoked twice (main() and run_pipeline_start) which is redundant but harmless, and the hardcoded 'Fix attempt N/M ... re-run pytest and ruff' resume prompt in _execute_build_phase is still target-agnostic (no banned substrings, so not an AC6 violation, just imprecise advice for a JS project on retry)."
     ]
-  },
-  "rule_proposal": {
-    "summary": "Propose a Planner rule requiring explicit untrusted-input/symlink-escape and secret-exclusion handling whenever a plan touches an external/target repository.",
-    "rationale": "The miss occurred because the plan to support `--project PATH` on an external git repo never treated that repo's contents as untrusted: it relied on generic git-archive/export logic without requiring symlinks resolving outside the repo to be rejected, or .gitignore'd files like .env to be excluded from any export/copy, letting a committed symlink exfiltrate host files and secrets. The Analyzer then approved the plan despite this gap. Adding an explicit Planner checklist item for any task that reads/exports/copies files from an external or target repo closes this class of failure without hardcoding this specific task's details.",
-    "role": "planner",
-    "rule": "If a plan reads, exports, or copies files from an external/target repo or directory, require a step/AC that treats it as untrusted: reject symlinks resolving outside that directory and exclude gitignored files (e.g. .env) from any archive/export/copy."
-  },
-  "rule_previous_status": "DONE",
-  "rule_pipeline_root": "/Users/arog/02-ai/self-improving-agents"
+  }
 }

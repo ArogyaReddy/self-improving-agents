@@ -1,0 +1,1 @@
+If a plan reads, exports, or copies files from an external/target repo or directory, require a step/AC that treats it as untrusted: reject symlinks resolving outside that directory and exclude gitignored files (e.g. .env) from any archive/export/copy.
