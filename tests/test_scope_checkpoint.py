@@ -12,7 +12,7 @@ from typing import Any
 from tests.test_pipeline import init_mini_repo
 from tests.test_pipeline_progress import PLAN, add_note
 from tools.pipeline import run_pipeline_continue, run_pipeline_start
-from tools.runtimes import FakeRuntimeAdapter
+from tools.runtimes import FakeRuntimeAdapter, RuntimeStoppedError
 
 OK = {"passed": True, "summary": "ok", "issues": []}
 
@@ -73,6 +73,21 @@ class ScopeCheckpointTests(unittest.TestCase):
             stopped = run_pipeline_continue(repo, fake, state["run_id"], decision_yes=False)
             self.assertEqual(stopped["status"], "STOPPED")
             self.assertEqual(stopped["stop_reason"], "manager_refused_scope")
+
+
+class StoppedSessionTests(unittest.TestCase):
+    def test_a_developer_stopped_by_its_cap_leaves_its_work_behind(self) -> None:
+        def half_done(work: Path, call: int, resume: bool) -> dict[str, Any]:
+            add_note(work, call, resume)
+            raise RuntimeStoppedError("agent_error (developer): error_max_budget_usd")
+
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stderr(io.StringIO()):
+            repo = init_mini_repo(Path(tmp))
+            fake = FakeRuntimeAdapter(developer_fn=half_done)
+            state = run_pipeline_start(repo_root=repo, adapter=fake, goal="note", lite=True)
+            self.assertEqual(state["status"], "STOPPED")
+            patch = repo / "pipeline-runs" / "developer" / state["run_id"] / "diff.patch"
+            self.assertIn("# note", patch.read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

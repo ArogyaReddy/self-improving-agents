@@ -49,6 +49,7 @@ from tools.schemas import (
     validate_task_plan,
 )
 from tools.workspace_checks import (
+    capture_diff_and_changed_paths,
     create_temp_practice_git_repo,
     deliver_diff_to_branch,
     ensure_clean,
@@ -199,6 +200,14 @@ def _record_call(
         raise RuntimeStoppedError(
             f"task_budget_exceeded: ${state['total_cost_usd']:.2f} > ${max_task_usd:.2f}"
         )
+
+
+def _keep_partial_work(run_dir: Path, dev_work: Path, base: Path) -> None:
+    """A stopped session's edits are paid for: save them before the workspace is removed."""
+    diff, changed = capture_diff_and_changed_paths(dev_work, base)
+    if changed:
+        (run_dir / "diff.patch").write_bytes(diff.encode("utf-8", "surrogateescape"))
+        progress.say("manager", f"partial work saved: {run_dir / 'diff.patch'}")
 
 
 def _developer_failed(exc: RuntimeStoppedError) -> bool:
@@ -799,6 +808,7 @@ def _execute_build_phase(
                 f"max_fix_tries_exhausted ({MAX_FIX_TRIES})",
             )
         except RuntimeStoppedError as exc:
+            _keep_partial_work(run_dir, dev_work, base_practice)
             return _finalize_stopped(
                 adapter, repo_root, run_dir, state, str(exc),
                 add_script_finding=_developer_failed(exc), cost_usd=exc.cost_usd,
