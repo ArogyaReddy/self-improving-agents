@@ -10,12 +10,19 @@ REPO_CONTEXT = (
     "This task changes the pipeline's own code (tools/, tests/, pipeline/, docs/), not the "
     "Mini-ROLL app. Some paths are protected and tests needing the host are skipped here."
 )
+PROJECT_CONTEXT = (
+    "This task changes the files of a separate target project repository. Discover its layout "
+    "yourself and run the verify commands configured for it before finishing."
+)
 
 
 def planner_prompt(request: str, target: str) -> str:
     if target == "repo":
         where = f"{REPO_CONTEXT} Inspect the repository"
         tests = "Include a test file under tests/ in scope_paths"
+    elif target == "project":
+        where = f"{PROJECT_CONTEXT} Inspect the repository"
+        tests = "Include a test file for the change in scope_paths"
     else:
         where = "Inspect the Mini-ROLL codebase"
         tests = "Include tests/test_mini_roll.py (or a new file under tests/) in scope_paths"
@@ -32,7 +39,12 @@ def _spec(task_plan: dict[str, Any]) -> str:
 
 
 def developer_prompt(task_plan: dict[str, Any], target: str = "practice") -> str:
-    where = f"{REPO_CONTEXT}\n\n" if target == "repo" else ""
+    if target == "repo":
+        where = f"{REPO_CONTEXT}\n\n"
+    elif target == "project":
+        where = f"{PROJECT_CONTEXT}\n\n"
+    else:
+        where = ""
     if not task_plan["scope_paths"]:
         if target == "repo":
             where += (
@@ -42,18 +54,29 @@ def developer_prompt(task_plan: dict[str, Any], target: str = "practice") -> str
             )
         else:
             where += "No plan lists the files: change only what the goal needs.\n\n"
-    name = "repository" if target == "repo" else "Mini-ROLL"
+    if target == "repo":
+        name = "repository"
+    elif target == "project":
+        name = "project"
+    else:
+        name = "Mini-ROLL"
+    closing = (
+        "run this project's own configured verify commands"
+        if target == "project"
+        else "run pytest and ruff check ."
+    )
     return (
         f"{where}Implement the following approved task specification and plan in the current "
-        f"{name} workspace. Stay strictly within scope_paths and run pytest and ruff check . "
+        f"{name} workspace. Stay strictly within scope_paths and {closing} "
         f"before finishing:\n\n{_spec(task_plan)}"
     )
 
 
-def reviewer_prompt(task_plan: dict[str, Any], diff_text: str) -> str:
+def reviewer_prompt(task_plan: dict[str, Any], diff_text: str, target: str = "practice") -> str:
     cut = "\n(diff truncated: read the files)" if len(diff_text) > DIFF_LIMIT else ""
+    where = f"{PROJECT_CONTEXT}\n\n" if target == "project" else ""
     return (
-        "Review the workspace changes against this task specification and diff. Return "
+        f"{where}Review the workspace changes against this task specification and diff. Return "
         "passed=true with issues=[] only if every criterion is satisfied:\n\n"
         f"## Task Specification\n{_spec(task_plan)}\n\n"
         f"## Unified Diff\n```diff\n{diff_text[:DIFF_LIMIT]}\n```{cut}"

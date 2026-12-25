@@ -37,7 +37,7 @@ The diagram shows the default **lite** run. Each agent is a separate, sandboxed 
 | `--full --goal "..."` | Planner and Analyzer first, then **your GO**, then Developer, Reviewer, Tester | Unclear or risky changes |
 | `--quick --task file.json` | Your own task file, no planning | Exact acceptance criteria |
 
-Add `--target repo` to change the pipeline's own code instead of the practice app.
+Add `--target repo` to change the pipeline's own code instead of the practice app, or `--project <path>` to run against another git repository instead.
 
 ## How improvement works
 

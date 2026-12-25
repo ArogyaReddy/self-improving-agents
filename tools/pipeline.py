@@ -24,6 +24,7 @@ from tools.interpreter import ensure_supported_python  # noqa: E402
 if __name__ == "__main__":
     ensure_supported_python()
 
+from tools.project_run import project_runs_root, validate_project_target
 from tools.prompts import developer_prompt, planner_prompt, reviewer_prompt, tester_prompt
 from tools.review_doc import update_review_doc
 from tools.runtimes import (
@@ -228,6 +229,8 @@ def _notify_improvement_trigger(
     """When 3 tasks hit the same issue kind, start the improvement round (it then pauses)."""
     from tools.improve import evaluate_trigger_status, start_improvement_round
 
+    if state.get("target") == "project":
+        return
     update_review_doc(repo_root)
     if state.get("target") == "repo":
         return
@@ -256,20 +259,27 @@ def run_pipeline_start(
     max_task_usd: float = 5.0,
     target: str = "practice",
     lite: bool = False,
+    runs_root: Path | None = None,
 ) -> dict[str, Any]:
     """Start a lite, planned or `--quick` pipeline run."""
     repo_root = repo_root.resolve()
-    ensure_clean(repo_root, target)
+    if target == "project":
+        validate_project_target(repo_root)
+    else:
+        ensure_clean(repo_root, target)
     base_commit = get_head_commit(repo_root)
 
+    playbook_root = ROOT if target == "project" else repo_root
     pb_path = (
-        playbook_path or (repo_root / "pipeline" / "skills" / "developer-playbook" / "SKILL.md")
+        playbook_path
+        or (playbook_root / "pipeline" / "skills" / "developer-playbook" / "SKILL.md")
     ).resolve()
     pb_bytes = pb_path.read_bytes()
     pb_hash = sha256_bytes(pb_bytes)
 
     run_id = generate_run_id()
-    run_dir = repo_root / "pipeline-runs" / "developer" / run_id
+    runs_dir = runs_root or (repo_root / "pipeline-runs" / "developer")
+    run_dir = runs_dir / run_id
     run_dir.mkdir(parents=True, exist_ok=True)
 
     state: dict[str, Any] = {
@@ -297,6 +307,8 @@ def run_pipeline_start(
         "branch": None,
         "stop_reason": None,
     }
+    if target == "project":
+        state["project_root"] = str(repo_root)
 
     if lite:
         if not goal:
@@ -477,10 +489,12 @@ def run_pipeline_continue(
     run_id: str,
     decision_yes: bool,
     max_task_usd: float = 5.0,
+    runs_root: Path | None = None,
 ) -> dict[str, Any]:
     """Resume a paused pipeline run after a Manager `--yes` or `--no` decision."""
     repo_root = repo_root.resolve()
-    run_dir = repo_root / "pipeline-runs" / "developer" / run_id
+    runs_dir = runs_root or (repo_root / "pipeline-runs" / "developer")
+    run_dir = runs_dir / run_id
     state_file = run_dir / "state.json"
     if not state_file.is_file():
         raise FileNotFoundError(f"Unknown run_id '{run_id}' (missing {state_file})")
@@ -549,6 +563,8 @@ def _execute_build_phase(
             wanted = f"{task_plan['goal']} {' '.join(task_plan['scope_paths'])}"
             if not DOCS_WANTED.search(wanted):
                 shutil.rmtree(base_practice / "docs", ignore_errors=True)
+        elif target == "project":
+            playbook_text = None  # the playbook is about Mini-ROLL
         lite = state["mode"] == "lite"
 
         dev_work = tmp_root / "dev_work"
@@ -621,7 +637,7 @@ def _execute_build_phase(
                     _progress("reviewer started")
                     r_res = adapter.run_role(
                         role="reviewer",
-                        prompt=reviewer_prompt(task_plan, last_diff),
+                        prompt=reviewer_prompt(task_plan, last_diff, target),
                         work_dir=rev_work,
                         session_meta_dir=meta_dir / f"reviewer_{attempt}",
                         resume=False,
@@ -645,7 +661,9 @@ def _execute_build_phase(
                     continue
 
                 # 3. Tester on a fresh throwaway copy, only when a web page is involved
-                if task_plan["ui_check_required"] or changes_web_page(changed):
+                if target != "project" and (
+                    task_plan["ui_check_required"] or changes_web_page(changed)
+                ):
                     test_work = tmp_root / f"test_work_{attempt}"
                     materialize_throwaway_copy(base_practice, last_diff, test_work)
                     try:
@@ -746,6 +764,12 @@ def main() -> int:
         default="practice",
         help="practice: the Mini-ROLL app. repo: the pipeline's own code.",
     )
+    parser.add_argument(
+        "--project",
+        type=Path,
+        default=None,
+        help="Run against this external git repository instead of --target.",
+    )
     parser.add_argument("--goal", default=None, help="Task goal text for planned mode.")
     parser.add_argument("--task", type=Path, default=None, help="Path to task JSON file.")
     parser.add_argument(
@@ -763,13 +787,18 @@ def main() -> int:
     parser.add_argument("--max-task-usd", type=float, default=5.00)
     args = parser.parse_args()
 
+    project_root = args.project.resolve() if args.project else None
+    if project_root is not None:
+        validate_project_target(project_root)
+    repo_root = project_root or ROOT
+    runs_root = project_runs_root(project_root) if project_root else None
+    runs_dir = runs_root or (ROOT / "pipeline-runs" / "developer")
+
     if args.continue_run_id:
         if not args.yes and not args.no:
             parser.error("--continue requires either --yes or --no")
         saved = json.loads(
-            (ROOT / "pipeline-runs" / "developer" / args.continue_run_id / "state.json").read_text(
-                encoding="utf-8"
-            )
+            (runs_dir / args.continue_run_id / "state.json").read_text(encoding="utf-8")
         )
         adapter = build_adapter(
             args.runtime if "--runtime" in " ".join(sys.argv) else saved["runtime"],
@@ -777,28 +806,30 @@ def main() -> int:
             args.session_budget_usd,
         )
         result = run_pipeline_continue(
-            repo_root=ROOT,
+            repo_root=repo_root,
             adapter=adapter,
             run_id=args.continue_run_id,
             decision_yes=args.yes,
             max_task_usd=args.max_task_usd,
+            runs_root=runs_root,
         )
     else:
         adapter = build_adapter(args.runtime, args.model, args.session_budget_usd)
         result = run_pipeline_start(
-            repo_root=ROOT,
+            repo_root=repo_root,
             adapter=adapter,
             goal=args.goal,
             quick=args.quick,
             task_file=args.task,
             auto_approve=args.auto_approve,
             max_task_usd=args.max_task_usd,
-            target=args.target,
+            target="project" if project_root else args.target,
             lite=not (args.full or args.quick or args.task),
+            runs_root=runs_root,
         )
 
     run_id = result["run_id"]
-    run_dir = ROOT / "pipeline-runs" / "developer" / run_id
+    run_dir = runs_dir / run_id
     print(f"Run ID:  {run_id}")
     print(f"Status:  {result['status']}")
     print(f"Runtime: {result['runtime']} ({result['model']})")
