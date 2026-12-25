@@ -130,6 +130,12 @@ def load_canonical_agent_markdown(project_root: Path, role: str, external: bool 
     return path.read_text(encoding="utf-8")
 
 
+def load_role_rules(project_root: Path, role: str) -> str:
+    """Rules approved by the Manager for this role (`pipeline/rules/<role>.md`), if any."""
+    path = project_root / "pipeline" / "rules" / f"{role}.md"
+    return path.read_text(encoding="utf-8").strip() if path.is_file() else ""
+
+
 class ClaudeAdapter:
     runtime_name = "claude"
     external_project = False
@@ -165,6 +171,9 @@ class ClaudeAdapter:
         body = strip_frontmatter(raw_agent)
         if playbook_text:
             body = f"{body}\n\n## Injected Playbook\n{playbook_text.strip()}"
+        rules = load_role_rules(self.project_root, role)
+        if rules:
+            body = f"{body}\n\n## Learned Rules\n{rules}"
         return body
 
     def build_command(
@@ -391,6 +400,9 @@ class CopilotAdapter:
         rendered = render_agent_markdown(raw_agent, "copilot")
         if playbook_text:
             rendered = f"{rendered}\n\n## Injected Playbook\n{playbook_text.strip()}\n"
+        rules = load_role_rules(self.project_root, role)
+        if rules:
+            rendered = f"{rendered}\n\n## Learned Rules\n{rules}\n"
         agent_name = f"pipeline-{role}"
         agent_file = agents_dir / f"{agent_name}.agent.md"
         _refuse_links(session_meta_dir, agent_file)

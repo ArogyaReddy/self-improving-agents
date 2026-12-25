@@ -118,6 +118,21 @@ ADVISOR_SCHEMA: dict[str, Any] = {
     "additionalProperties": False,
 }
 
+RULE_ROLES: tuple[str, ...] = ("planner", "analyzer", "developer", "tester")
+MAX_RULE_LEN = 300
+
+RULE_PROPOSAL_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "summary": {"type": "string"},
+        "rationale": {"type": "string"},
+        "role": {"type": "string", "enum": list(RULE_ROLES)},
+        "rule": {"type": "string", "maxLength": MAX_RULE_LEN},
+    },
+    "required": ["summary", "rationale", "role", "rule"],
+    "additionalProperties": False,
+}
+
 PAST_TASK_TESTS_SCHEMA: dict[str, Any] = {
     "type": "object",
     "properties": {
@@ -259,6 +274,30 @@ def validate_advisor_output(data: Any) -> dict[str, Any]:
         or not data["rationale"].strip()
     ):
         raise SchemaValidationError("Advisor output requires non-empty 'summary' and 'rationale'.")
+    return data
+
+
+def validate_role_rule(role: Any, rule: Any) -> None:
+    if role not in RULE_ROLES:
+        raise SchemaValidationError(f"Rule role must be one of {RULE_ROLES}, got {role!r}.")
+    if not isinstance(rule, str) or not rule.strip():
+        raise SchemaValidationError("Rule must be a non-empty string.")
+    if "\n" in rule or "\r" in rule:
+        raise SchemaValidationError("Rule must be a single line.")
+    if len(rule) > MAX_RULE_LEN:
+        raise SchemaValidationError(f"Rule exceeds {MAX_RULE_LEN} characters.")
+
+
+def validate_rule_proposal(data: Any) -> dict[str, Any]:
+    if (
+        not isinstance(data, dict)
+        or not isinstance(data.get("summary"), str)
+        or not data["summary"].strip()
+        or not isinstance(data.get("rationale"), str)
+        or not data["rationale"].strip()
+    ):
+        raise SchemaValidationError("Rule proposal requires non-empty 'summary' and 'rationale'.")
+    validate_role_rule(data.get("role"), data.get("rule"))
     return data
 
 
