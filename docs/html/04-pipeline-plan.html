@@ -7,8 +7,81 @@ blockquote{margin:1em 0;padding:.4em 1em;border-left:4px solid #d0d7de;color:#57
 .alert{color:#1f2328;border-radius:4px}.note{border-color:#0969da;background:#ddf4ff}.tip{border-color:#1a7f37;background:#dafbe1}.important{border-color:#8250df;background:#fbefff}.warning{border-color:#9a6700;background:#fff8c5}.caution{border-color:#cf222e;background:#ffebe9}
 img{max-width:100%;border-radius:6px}pre.mermaid{background:none;text-align:center}
 nav.toc{background:#f6f8fa;border:1px solid #d0d7de;border-radius:6px;padding:.6em 1.2em;font-size:14px}nav.toc a{text-decoration:none}
-@media print{nav.toc{display:none}body{max-width:none}}</style></head><body><h1>Plan: Self-Improving Agent Pipeline</h1><nav class="toc"><b>Contents</b><ol><li><a href="#1-goal">1. Goal</a></li><li><a href="#2-roles">2. Roles</a></li><li><a href="#3-flow">3. Flow</a></li><li><a href="#4-pipeline">4. Pipeline</a></li><li><a href="#5-build-order">5. Build order</a></li><li><a href="#6-cost-control">6. Cost control</a></li><li><a href="#7-limits">7. Limits</a></li><li><a href="#8-setup-manual-steps-status">8. Setup & manual steps status</a></li><li><a href="#9-decisions-resolved-before-m0">9. Decisions (resolved before M0)</a></li></ol></nav>
-<p><strong>Status (2026-12-24):</strong> M0-M5 are built, the implementation review findings are fixed, and lite runs are the default (section 3.5). Not yet done: a live Copilot run, a kept playbook change, and a calibration and replay under the tightened sandbox. <strong>Replaces:</strong> doc 03. History of reviews and changes: <code>04-review-log.md</code>.</p>
+@media print{nav.toc{display:none}body{max-width:none}}</style></head><body><h1>Plan: Self-Improving Agent Pipeline</h1><nav class="toc"><b>Contents</b><ol><li><a href="#progress-tracker-updated-2026-12-25">Progress tracker (updated 2026-12-25)</a></li><li><a href="#1-goal">1. Goal</a></li><li><a href="#2-roles">2. Roles</a></li><li><a href="#3-flow">3. Flow</a></li><li><a href="#4-pipeline">4. Pipeline</a></li><li><a href="#5-build-order">5. Build order</a></li><li><a href="#6-cost-control">6. Cost control</a></li><li><a href="#7-limits">7. Limits</a></li><li><a href="#8-setup-manual-steps-status">8. Setup & manual steps status</a></li><li><a href="#9-decisions-resolved-before-m0">9. Decisions (resolved before M0)</a></li></ol></nav>
+<p><strong>Status:</strong> see the Progress tracker below. <strong>Replaces:</strong> doc 03. History of reviews and changes: <code>04-review-log.md</code>.</p>
+<h2 id="progress-tracker-updated-2026-12-25">Progress tracker (updated 2026-12-25)</h2>
+<p>The one place for what is done and what is left. An item is Done only when its &quot;Done when&quot; has been seen with real agents.</p>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Item</th>
+<th>Done when</th>
+<th>Status</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>1</td>
+<td>Seven roles in one flow, you approve and merge</td>
+<td>A real task goes from goal to merged branch</td>
+<td>✅ Done</td>
+</tr>
+<tr>
+<td>2</td>
+<td>Claude Code CLI and VS Code, from this repo</td>
+<td>A real run finishes on each</td>
+<td>✅ Done</td>
+</tr>
+<tr>
+<td>3</td>
+<td>Other git projects (<code>--project</code>)</td>
+<td>A real run delivers a branch there</td>
+<td>✅ Done (small tasks on Axon)</td>
+</tr>
+<tr>
+<td>4</td>
+<td>Features, stories and tasks planning (3.2a)</td>
+<td>A plan with 2 or more stories is built by real agents</td>
+<td>⚠️ Built, tested with stand-in agents only</td>
+</tr>
+<tr>
+<td>5</td>
+<td>Learning from misses (3.6)</td>
+<td>Every stopped, failed or hand-fixed run proposes a rule without being reported</td>
+<td>⚠️ Partial: you report the miss</td>
+</tr>
+<tr>
+<td>6</td>
+<td>Progress and status</td>
+<td>One status command, and a notification when a run pauses or ends</td>
+<td>⚠️ Partial: live stage messages only</td>
+</tr>
+<tr>
+<td>7</td>
+<td>Starts without <code>/pipeline</code></td>
+<td>An ordinary build request starts it, with an opt-out</td>
+<td>❌ Not started</td>
+</tr>
+<tr>
+<td>8</td>
+<td>Plugin: install once, use anywhere (<code>05-axon-pipeline-plugin-plan.md</code>)</td>
+<td>Installed from the marketplace and run in another project</td>
+<td>❌ Plan only, not built</td>
+</tr>
+<tr>
+<td>9</td>
+<td>Copilot CLI</td>
+<td>A real run finishes with <code>--runtime copilot</code></td>
+<td>❌ Needs your <code>copilot</code> login, then testing</td>
+</tr>
+<tr>
+<td>10</td>
+<td>Copilot in VS Code and VS Code Insiders</td>
+<td>A real run started from each window</td>
+<td>❌ Never tested</td>
+</tr>
+</tbody></table>
+<p>Open defects: ISS-0038 (the story build loop copies the flat build loop).</p>
 <h2 id="1-goal">1. Goal</h2>
 <p>Agents that do software work (feature, fix, enhancement, automation, idea), checked by others, whose instructions get measurably better over time. The model never changes.</p>
 <p><strong>Scope of what is measured:</strong> Python tasks in one synthetic app (Mini-ROLL). A better score there does not prove better work everywhere.</p>
@@ -185,6 +258,19 @@ nav.toc{background:#f6f8fa;border:1px solid #d0d7de;border-radius:6px;padding:.6
 <li><strong>One fix round.</strong> The Planner fixes, and the Analyzer re-checks only those blockers. Anything still open comes to you.</li>
 <li><strong>Assumptions are labelled</strong> by the Planner as &quot;checked&quot; (with how) or &quot;untested&quot; (with the step that tests it).</li>
 <li><strong>A clean review is not proof.</strong> It lowers the risk. Tests and the M1a proofs settle what reading cannot.</li>
+</ul>
+<h3>3.2a The requirement -&gt; feature -&gt; story -&gt; task hierarchy (<code>--full</code>)</h3>
+<p>A <code>--full</code> plan is a tree, not a single task: <code>title</code>, <code>requirement</code>, and a non-empty <code>features</code> list, each feature a non-empty <code>stories</code> list, each story a non-empty <code>acceptance_criteria</code> list plus a non-empty <code>tasks</code> list, and each task today&#39;s flat task fields plus a plan-wide integer <code>order</code> (<code>validate_plan_tree</code> in <code>tools/schemas.py</code>). Small work is exactly one feature, one story and one task (<code>order: 1</code>), at today&#39;s cost; only genuinely separable work gets more than one.</p>
+<ul>
+<li><strong>Build order:</strong> tasks build in ascending <code>order</code> across the whole plan, in one workspace; each task after the first starts with every earlier task&#39;s change already applied, under a fresh (not resumed) Developer session. A story&#39;s tasks must be contiguous in that <code>order</code> sequence.</li>
+<li><strong>One dispatch point:</strong> <code>tools/pipeline.py --continue</code> (at WAITING_FOR_GO and WAITING_FOR_SCOPE) and <code>run_pipeline_start</code>&#39;s <code>--auto-approve</code> path all load the saved <code>task.json</code> through one helper, <code>_load_validated_plan</code>, which detects a tree (a <code>features</code> key) and calls <code>validate_plan_tree</code>/<code>_execute_tree_build_phase</code> instead of <code>validate_task_plan</code>/<code>_execute_build_phase</code>. Lite and <code>--quick</code> runs never produce or load a tree, so they are unaffected.</li>
+<li><strong>Whole-tree protected-path check:</strong> before task 1&#39;s Developer session starts, a <code>--target repo</code> run checks every task&#39;s <code>scope_paths</code> across the <em>entire</em> tree (not just the first task&#39;s) and stops immediately, naming the offending task and path, if any of them is protected.</li>
+<li><strong>Checkpoint per story, not per task:</strong> every task runs the free script checks (tests, lint, scope) on its own, retried like today up to <code>MAX_FIX_TRIES</code> on the same Developer session. Only once every task of a story has passed its checks does one Reviewer and one Tester run, against that story&#39;s <code>acceptance_criteria</code> (broadened to the whole plan&#39;s acceptance criteria only for the plan&#39;s last story, which doubles as the final whole-result confirmation). A Reviewer/Tester failure goes back to that story&#39;s last task&#39;s Developer session, under the same retry cap.</li>
+<li><strong>One merge:</strong> the whole plan delivers to one branch with one <code>deliver_diff_to_branch</code> call, after the last story&#39;s Reviewer and Tester pass, carrying every task&#39;s change. No story delivers on its own.</li>
+<li><strong>Stuck story:</strong> a story whose tasks never pass Reviewer/Tester within <code>MAX_FIX_TRIES</code> ends the whole run STOPPED with that story&#39;s findings recorded; it never marks the story or feature done, and never moves on to the next story.</li>
+<li><strong>Visible before GO:</strong> the Manager sees the plan&#39;s feature/story/task counts and the run&#39;s maximum total spend in both the saved state and <code>plan.md</code>, before deciding GO.</li>
+<li><strong>plan.md as a tree:</strong> <code>plan.md</code> renders the requirement and every feature/story/task with a done/running/pending marker, updated as the run progresses from WAITING_FOR_GO through DONE.</li>
+<li><strong>Resumable at the task level:</strong> a run stopped partway through the task list (budget, timeout, or <code>MAX_FIX_TRIES</code> exhausted on one task) keeps every already-completed task&#39;s work. <code>--continue &lt;run_id&gt; --yes</code> on a STOPPED tree run (one that got as far as building at least part of the task list) resumes at the first unfinished task, re-checking its saved diff before any new Developer session, without re-running the Developer, Reviewer or Tester of a task already completed.</li>
 </ul>
 <h3>3.3 Improvement rules</h3>
 <ul>

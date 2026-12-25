@@ -1,0 +1,5 @@
+All tests pass and ruff is clean.
+
+**Fix**: Added `StoryNeverPassesReviewerStopsWholeRunTests` to `tests/test_plan_tree.py` — a single-feature/story/task tree where the Reviewer rejects every one of `MAX_FIX_TRIES` attempts. It asserts the run ends `STOPPED` with a `max_fix_tries_exhausted` reason naming the task, no branch delivered, the Developer/Reviewer each called exactly `MAX_FIX_TRIES` times with zero Tester calls, the reviewer's findings recorded, and the task/story/feature `node_status` left un-"done" (never silently marked complete), with `current_task_index` unchanged at 0.
+
+Only `tests/test_plan_tree.py` (within `scope_paths`) was modified for this fix. Full `pytest -q` and `ruff check .` both pass.

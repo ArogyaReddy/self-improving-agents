@@ -1,0 +1,11 @@
+The implementation is complete. Summary of what was done:
+
+**`tools/schemas.py`**: Replaced `PLANNER_SCHEMA` with a hierarchical title/requirement/features→stories→tasks JSON schema (each task keeps the flat fields plus an `order` int), and added `validate_plan_tree()` which validates the tree shape, reuses the unmodified `validate_task_plan` per task, and enforces that `order` values across the whole plan are exactly `1..N`.
+
+**`tools/pipeline.py`**: Added `flatten_tasks`, `iter_stories`, `tree_counts`, `format_tree_markdown`, `_load_validated_plan`, `_execute_phase` (tree/flat dispatcher), and `_execute_tree_build_phase` (builds tasks in `order`, runs one Reviewer/Tester pass per finished story, broadens to whole-plan criteria only on the last story, delivers once, and supports resuming at the first unfinished task). Wired the dispatcher into `run_pipeline_start`'s auto-approve path and `run_pipeline_continue`'s `WAITING_FOR_GO`/`WAITING_FOR_SCOPE`/new `STOPPED` branches, added a whole-tree protected-path precheck, and surfaced plan counts/max spend in state, `plan.md`, and CLI output. `_execute_build_phase` (lite/`--quick`) is untouched.
+
+**Docs**: Updated `pipeline-planner.md` and `pipeline-analyzer.md` with the new output shape and the four hierarchy blockers; added a new subsection to `docs/04-pipeline-plan.md`.
+
+**Tests**: Added `tests/test_plan_tree.py` (schema validation, single-task flow parity, 2-story build/review/test counts, whole-tree protected-path precheck, Manager-visible counts, and stopped/resume at task level), and wrapped flat fixtures as single-feature/story/task trees in `test_pipeline.py`, `test_pipeline_progress.py`, `test_scope_checkpoint.py`, and `test_project_run.py`.
+
+All tests pass (`pytest -q`) and `ruff check .` is clean.

@@ -1,0 +1,143 @@
+{
+  "run_id": "20261225-100137AM-ab02ef",
+  "created_at_utc": "2026-12-25T15:01:37.172143+00:00",
+  "status": "DONE",
+  "mode": "planned",
+  "target": "repo",
+  "runtime": "claude",
+  "cli_version": "2.1.197 (Claude Code)",
+  "model": "claude-sonnet-5",
+  "playbook_path": "pipeline/skills/developer-playbook/SKILL.md",
+  "playbook_hash": "e0b41525030f455e4319e2605a9ff4c96e5d7dfaee56d171e2777f920397dc13",
+  "base_commit": "3b2dfdf5b6d4f0db9facfb149d19d2063823c6e9",
+  "tries": 3,
+  "total_cost_usd": 17.839366,
+  "total_credits": 0.0,
+  "input_tokens": 30247821,
+  "output_tokens": 224550,
+  "calls": [
+    {
+      "role": "planner",
+      "session_id": "b9961353-e9f2-4c5a-9bd1-986da75b5621",
+      "resume": false,
+      "cost_usd": 1.626808,
+      "credits": 0.0,
+      "input_tokens": 1218565,
+      "output_tokens": 42440
+    },
+    {
+      "role": "analyzer",
+      "session_id": "0f3c7500-eea7-453a-89cf-0006d47a1c8f",
+      "resume": false,
+      "cost_usd": 0.708688,
+      "credits": 0.0,
+      "input_tokens": 546519,
+      "output_tokens": 12093
+    },
+    {
+      "role": "planner",
+      "session_id": "b9961353-e9f2-4c5a-9bd1-986da75b5621",
+      "resume": true,
+      "cost_usd": 0.269297,
+      "credits": 0.0,
+      "input_tokens": 130856,
+      "output_tokens": 9519
+    },
+    {
+      "role": "analyzer",
+      "session_id": "0f3c7500-eea7-453a-89cf-0006d47a1c8f",
+      "resume": true,
+      "cost_usd": 0.125629,
+      "credits": 0.0,
+      "input_tokens": 85172,
+      "output_tokens": 482
+    },
+    {
+      "role": "developer",
+      "session_id": "357cd380-c2b5-428d-831c-ee97e6173fa6",
+      "resume": false,
+      "cost_usd": 4.856702,
+      "credits": 0.0,
+      "input_tokens": 8872270,
+      "output_tokens": 75059
+    },
+    {
+      "role": "developer",
+      "session_id": "357cd380-c2b5-428d-831c-ee97e6173fa6",
+      "resume": true,
+      "cost_usd": 5.749718,
+      "credits": 0.0,
+      "input_tokens": 12156302,
+      "output_tokens": 40434
+    },
+    {
+      "role": "reviewer",
+      "session_id": "e08547c1-c4e4-433b-b61b-2f65f2038827",
+      "resume": false,
+      "cost_usd": 0.858978,
+      "credits": 0.0,
+      "input_tokens": 586621,
+      "output_tokens": 10035
+    },
+    {
+      "role": "developer",
+      "session_id": "357cd380-c2b5-428d-831c-ee97e6173fa6",
+      "resume": true,
+      "cost_usd": 1.281531,
+      "credits": 0.0,
+      "input_tokens": 3751672,
+      "output_tokens": 6287
+    },
+    {
+      "role": "reviewer",
+      "session_id": "687832db-3411-41e7-a95d-bff7bfb073c4",
+      "resume": false,
+      "cost_usd": 1.50442,
+      "credits": 0.0,
+      "input_tokens": 1799649,
+      "output_tokens": 22845
+    },
+    {
+      "role": "tester",
+      "session_id": "a4dbe001-36a7-4e30-8bbe-393670be34e9",
+      "resume": false,
+      "cost_usd": 0.857595,
+      "credits": 0.0,
+      "input_tokens": 1100195,
+      "output_tokens": 5356
+    }
+  ],
+  "findings": [
+    {
+      "kind": "broke-existing",
+      "message": "Base-commit tests failed:\n...................s.s............s....ssss............................. [ 37%]\n.........FF......ssssssssssssssssssssssssssssssssssss.....sssssssss.s... [ 75%]\n..s..................sFFF.................s....s                         [100%]\n=================================== FAILURES ===================================\n____________ ProgressTests.test_each_step_is_announced_as_it_starts ____________\n\nself = <test_pipeline_progress.ProgressTests testMethod=test_each_step_is_announced_as_it_starts>\n\n    def test_each_step_is_announced_as_it_starts(self) -> None:\n        with tempfile.TemporaryDirectory() as tmp:\n            repo = init_mini_repo(Path(tmp))\n            fake = adapter()\n         ",
+      "location": "tests/",
+      "try": 1,
+      "source": "script"
+    },
+    {
+      "kind": "test-gap",
+      "message": "Acceptance criteria require a failure-case test showing that a story whose tasks never pass Reviewer/Tester within MAX_FIX_TRIES ends the whole run STOPPED with that story's findings recorded (never marking the story/feature done or continuing to the next story). tests/test_plan_tree.py covers schema rejection, single/multi-task build order, the whole-tree protected-path precheck, plan-summary-before-GO, and task-level STOPPED/--continue resume (via a RuntimeStoppedError from the Developer), but has no test that drives repeated Reviewer or Tester failures on a story's last task to MAX_FIX_TRIES exhaustion and asserts the run ends STOPPED with that story/feature left pending. The implementation in tools/pipeline.py's _execute_tree_build_phase appears correct for this path (task_done stays False, node_status is never set to done, _finalize_stopped is called with accumulated reviewer/tester findings), but this specific scenario is unverified by any test.",
+      "location": "tests/test_plan_tree.py",
+      "try": 2,
+      "source": "reviewer"
+    }
+  ],
+  "modified_existing_tests": [
+    "tests/test_pipeline.py",
+    "tests/test_pipeline_progress.py",
+    "tests/test_project_run.py",
+    "tests/test_scope_checkpoint.py"
+  ],
+  "branch": "task/20261225-100137AM-ab02ef",
+  "stop_reason": null,
+  "goal": "Teach this pipeline to plan and build work as Requirement -> Feature(s) -> Stories -> Tasks, the same way for small and big work (ISS-0037: today a run has exactly one task and one Developer session, so big plans cannot be built).\nPlanner: writes that hierarchy. Each requirement point maps to a feature and its stories; each story has its own acceptance criteria; each task has its own scope_paths and steps and is small enough for one Developer session. Small work is simply one feature, one story, one task, and must not cost more sessions than today.\nAnalyzer: blocks a plan where a requirement point is covered by no story, a task is too big for one session, a story has no checkable acceptance criteria, or task order is wrong.\nBuild: one Manager GO for the whole plan. Tasks are built in order, each by a Developer then the script checks, each building on the previous one on the run's branch. When all tasks of a story are done, Reviewer and Tester verify the story against its criteria; only then is the story done. All stories done means the feature is done; all features done means the requirement is covered, confirmed by a final Reviewer and Tester pass over the whole result. One merge.\nSpend caps apply per session; the Manager sees task and story counts and the maximum total before GO. A stopped run keeps finished tasks and --continue resumes at the unfinished one.\nStatus: the plan and progress output show the tree with what is done, running and pending.\nKeep the change as small as possible, reusing the existing checks, review, test and delivery steps; it must itself be built in one Developer session. Do not put .claude/, .github/ copies, pipeline-checks/, pipeline-runs/ or tools/workspace_checks.py in scope_paths.",
+  "analyzer": {
+    "approved": true,
+    "blockers": [],
+    "notes": [
+      "The WAITING_FOR_SCOPE scope-append rule for a tree plan assumes the out-of-scope file was produced by the task at `flatten_tasks(plan_tree)[state['current_task_index']]`; worth a one-line comment in the code since `current_task_index` semantics (not-yet-advanced-until-pass) must stay consistent between the tree build loop and this continue branch.",
+      "Global (whole-plan) task `order` still implicitly assumes each story's tasks are contiguous in that ordering for the 'last task of its story' rollup check; not a blocker but worth confirming in tests/test_plan_tree.py with a non-contiguous order case or documenting the constraint for the Planner."
+    ]
+  }
+}

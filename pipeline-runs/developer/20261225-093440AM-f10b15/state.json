@@ -1,0 +1,52 @@
+{
+  "run_id": "20261225-093440AM-f10b15",
+  "created_at_utc": "2026-12-25T14:34:40.763143+00:00",
+  "status": "WAITING_FOR_GO",
+  "mode": "planned",
+  "target": "repo",
+  "runtime": "claude",
+  "cli_version": "2.1.197 (Claude Code)",
+  "model": "claude-sonnet-5",
+  "playbook_path": "pipeline/skills/developer-playbook/SKILL.md",
+  "playbook_hash": "e0b41525030f455e4319e2605a9ff4c96e5d7dfaee56d171e2777f920397dc13",
+  "base_commit": "3b2dfdf5b6d4f0db9facfb149d19d2063823c6e9",
+  "tries": 0,
+  "total_cost_usd": 2.69584,
+  "total_credits": 0.0,
+  "input_tokens": 2702516,
+  "output_tokens": 53258,
+  "calls": [
+    {
+      "role": "planner",
+      "session_id": "47ecd8cc-e785-4087-b982-d76756500ac8",
+      "resume": false,
+      "cost_usd": 1.893099,
+      "credits": 0.0,
+      "input_tokens": 1711758,
+      "output_tokens": 43224
+    },
+    {
+      "role": "analyzer",
+      "session_id": "a90feef0-45f7-44e6-aec9-fc2de477ece6",
+      "resume": false,
+      "cost_usd": 0.802741,
+      "credits": 0.0,
+      "input_tokens": 990758,
+      "output_tokens": 10034
+    }
+  ],
+  "findings": [],
+  "modified_existing_tests": [],
+  "branch": null,
+  "stop_reason": null,
+  "goal": "Close the gaps that stop this pipeline (Planner, Analyzer, Developer, Reviewer, Tester, Advisor, Manager) from being automatic and usable everywhere. One plan covering all five, as ordered parts that can each be built and verified on their own, each small enough for one Developer session.\n1. Install once, use from any project: package as a plugin for Claude Code and Copilot (read docs/05-axon-pipeline-plugin-plan.md).\n2. Automatic: an ordinary build or fix request starts the pipeline without the user typing /pipeline, with an easy way to opt out.\n3. Copilot: works and is verified on Copilot CLI, Copilot in VS Code and VS Code Insiders, as well as Claude Code CLI and VS Code. Today the only Copilot run stopped with copilot_not_authenticated.\n4. Visible: one status view of current stage, progress and what is waiting on the user, plus a notification when a run pauses or ends.\n5. Learning: every failed, stopped or hand-fixed run goes to the Advisor without being reported by hand; the user still accepts or rejects each rule.\nDone only when a real task finishes on each of the five surfaces with no manual help; state which of those checks need a person. Do not put .claude/, .github/ copies, pipeline-checks/, pipeline-runs/ or tools/workspace_checks.py in scope_paths.",
+  "analyzer": {
+    "approved": true,
+    "blockers": [],
+    "notes": [
+      "New `--auto` flag name is close to the existing `--auto-approve` flag in tools/pipeline.py; worth a one-line doc note distinguishing them so users/scripts don't confuse the two.",
+      "tools/improve.py's `_save_round`/`open_round` write `pipeline-runs/developer/improve-*/state.json` directly rather than through `tools/pipeline.py`'s `save_run_state` function; Part 4's acceptance criterion only binds `save_run_state` calls in tools/pipeline.py, so the plan step's broader ask to also notify on improve.py checkpoints is a reasonable but separate addition the Developer should implement explicitly (e.g. a shared helper), not something that falls out of criterion 1 automatically.",
+      "Part 1's docs/05 addition is additive only (new subsection); confirmed it won't conflict with any heading/term asserted by tests/test_axon_pipeline_plugin_plan_doc.py."
+    ]
+  }
+}

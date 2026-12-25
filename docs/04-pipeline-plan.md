@@ -1,6 +1,25 @@
 # Plan: Self-Improving Agent Pipeline
 
-**Status (2026-12-24):** M0-M5 are built, the implementation review findings are fixed, and lite runs are the default (section 3.5). Not yet done: a live Copilot run, a kept playbook change, and a calibration and replay under the tightened sandbox. **Replaces:** doc 03. History of reviews and changes: `04-review-log.md`.
+**Status:** see the Progress tracker below. **Replaces:** doc 03. History of reviews and changes: `04-review-log.md`.
+
+## Progress tracker (updated 2026-12-25)
+
+The one place for what is done and what is left. An item is Done only when its "Done when" has been seen with real agents.
+
+| # | Item | Done when | Status |
+|---|---|---|---|
+| 1 | Seven roles in one flow, you approve and merge | A real task goes from goal to merged branch | ✅ Done |
+| 2 | Claude Code CLI and VS Code, from this repo | A real run finishes on each | ✅ Done |
+| 3 | Other git projects (`--project`) | A real run delivers a branch there | ✅ Done (small tasks on Axon) |
+| 4 | Features, stories and tasks planning (3.2a) | A plan with 2 or more stories is built by real agents | ⚠️ Built, tested with stand-in agents only |
+| 5 | Learning from misses (3.6) | Every stopped, failed or hand-fixed run proposes a rule without being reported | ⚠️ Partial: you report the miss |
+| 6 | Progress and status | One status command, and a notification when a run pauses or ends | ⚠️ Partial: live stage messages only |
+| 7 | Starts without `/pipeline` | An ordinary build request starts it, with an opt-out | ❌ Not started |
+| 8 | Plugin: install once, use anywhere (`05-axon-pipeline-plugin-plan.md`) | Installed from the marketplace and run in another project | ❌ Plan only, not built |
+| 9 | Copilot CLI | A real run finishes with `--runtime copilot` | ❌ Needs your `copilot` login, then testing |
+| 10 | Copilot in VS Code and VS Code Insiders | A real run started from each window | ❌ Never tested |
+
+Open defects: ISS-0038 (the story build loop copies the flat build loop).
 
 ## 1. Goal
 

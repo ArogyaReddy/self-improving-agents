@@ -1,0 +1,7 @@
+All docs/agent files are intact. The fix is complete.
+
+**Root cause**: `tools/pipeline.py`'s planned flow validated the Planner's output strictly with `validate_plan_tree`, rejecting any flat (non-tree) plan. When the outer check restored the base-commit versions of the 4 modified test files (since the `expected_test_changes` entries referencing a helper function named `adapter` don't match any actual pytest node ID, so they weren't exempted from the "no other base test may break" check), those original files feed a flat `PLAN` dict into the Planner queue — which the new tree-only validator rejected, breaking `test_each_step_is_announced_as_it_starts` and friends.
+
+**Fix**: Made the Planner-output validation shape-aware instead of tree-only. Added `_dispatch_plan_shape`/`_validate_planner_structured` in `tools/pipeline.py`, used by both the initial Planner call and the one blocker-fix round: a reply with a `features` key validates and builds as a tree; a flat reply validates and builds exactly as before (`validate_task_plan` + `_execute_build_phase`/`format_plan_markdown`). This makes old flat-plan test fixtures (and any future flat Planner reply) keep working unchanged, while real tree plans still dispatch to the new hierarchy build.
+
+Verified: `pytest -q` passes, `ruff check .` is clean, and I confirmed by restoring the exact base-commit (HEAD) content of all 4 affected test files into an isolated copy that they pass against the updated code — no scope_paths files were left modified beyond the required set.

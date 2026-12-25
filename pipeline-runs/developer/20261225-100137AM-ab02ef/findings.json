@@ -1,0 +1,16 @@
+[
+  {
+    "kind": "broke-existing",
+    "message": "Base-commit tests failed:\n...................s.s............s....ssss............................. [ 37%]\n.........FF......ssssssssssssssssssssssssssssssssssss.....sssssssss.s... [ 75%]\n..s..................sFFF.................s....s                         [100%]\n=================================== FAILURES ===================================\n____________ ProgressTests.test_each_step_is_announced_as_it_starts ____________\n\nself = <test_pipeline_progress.ProgressTests testMethod=test_each_step_is_announced_as_it_starts>\n\n    def test_each_step_is_announced_as_it_starts(self) -> None:\n        with tempfile.TemporaryDirectory() as tmp:\n            repo = init_mini_repo(Path(tmp))\n            fake = adapter()\n         ",
+    "location": "tests/",
+    "try": 1,
+    "source": "script"
+  },
+  {
+    "kind": "test-gap",
+    "message": "Acceptance criteria require a failure-case test showing that a story whose tasks never pass Reviewer/Tester within MAX_FIX_TRIES ends the whole run STOPPED with that story's findings recorded (never marking the story/feature done or continuing to the next story). tests/test_plan_tree.py covers schema rejection, single/multi-task build order, the whole-tree protected-path precheck, plan-summary-before-GO, and task-level STOPPED/--continue resume (via a RuntimeStoppedError from the Developer), but has no test that drives repeated Reviewer or Tester failures on a story's last task to MAX_FIX_TRIES exhaustion and asserts the run ends STOPPED with that story/feature left pending. The implementation in tools/pipeline.py's _execute_tree_build_phase appears correct for this path (task_done stays False, node_status is never set to done, _finalize_stopped is called with accumulated reviewer/tester findings), but this specific scenario is unverified by any test.",
+    "location": "tests/test_plan_tree.py",
+    "try": 2,
+    "source": "reviewer"
+  }
+]

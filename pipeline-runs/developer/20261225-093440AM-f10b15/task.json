@@ -1,0 +1,95 @@
+{
+  "title": "Five gaps to an automatic, install-anywhere, verified, visible, self-learning pipeline",
+  "goal": "Close five concrete gaps in this pipeline's own code (tools/, pipeline/, docs/, tests/) \u2014 not the Mini-ROLL app \u2014 so the Planner/Analyzer/Developer/Reviewer/Tester/Advisor/Manager flow can run unattended from any project, start on an ordinary request without the user typing `/pipeline`, work (and be verified) on Copilot CLI/VS Code/VS Code Insiders and Claude Code CLI/VS Code, show one visible status/notification per run, and feed every failed, stopped or hand-fixed run to the Advisor without a manual `--report-miss`. Ship this as five ordered parts, each independently buildable and verifiable in one Developer session: (1) plugin packaging, (2) automatic start with opt-out, (3) Copilot verified on all surfaces, (4) visible status and notifications, (5) automatic learning feed. Each part lands as its own `task/<run-id>` branch; do not start part N+1 before part N is reviewed, tested and merged.",
+  "acceptance_criteria": [
+    "Part 1 (plugin packaging): a new `tools/package_plugin.py --out <dir> [--runtime claude|copilot|both]` builds a self-contained bundle from the canonical `pipeline/` and `tools/` sources \u2014 a Claude Code plugin shape (`.claude-plugin/plugin.json` with name/version/description, `commands/`, rendered `pipeline-*` agent files) and/or a Copilot-ready file tree (`agents/*.agent.md` rendered via the existing `render_agent_markdown`, `copilot-instructions` fragment) \u2014 with every path inside the bundle's own command/skill text written relative to `${CLAUDE_PLUGIN_ROOT}` (or an explicit `--project <target>` argument), never an absolute path baked in at build time, so the same build output works unmodified when copied into any other project.",
+    "Part 1: `tools/package_plugin.py --install <target-repo>` copies the Copilot-ready tree into `<target-repo>/.github/` only (never outside it), refusing when `<target-repo>` is missing, is not a git repository, or already has non-empty `.github/agents/pipeline-*.agent.md` files without `--force`.",
+    "Part 1: the built bundle's rendered `pipeline-reviewer` agent content is byte-identical to the canonical, locked `pipeline/agents/pipeline-reviewer.md`, and the bundle never contains `tools/checksum.py`, `tools/decide.py`, or any file from `pipeline-checks/`.",
+    "Part 1: `docs/05-axon-pipeline-plugin-plan.md` keeps every heading and term asserted by `tests/test_axon_pipeline_plugin_plan_doc.py` and gains a new subsection naming `tools/package_plugin.py` and stating plainly, as a manual step, that publishing the bundle into the separate axon marketplace repo and running `/plugin install` from a real Claude Code or Copilot session are not done by this change and need a person.",
+    "Failure case: Part 1 \u2014 `tools/package_plugin.py` given an `--out` path that already exists and is non-empty refuses without `--force` rather than silently overwriting or merging unrelated files.",
+    "Part 2 (automatic start with opt-out): `tools/pipeline.py` accepts `--auto` on a fresh (non-`--continue`) run, used when the agent starts the pipeline on an ordinary build/fix/feature/enhancement/automation/idea request instead of the user typing `/pipeline`; with `--auto` set and the environment variable `PIPELINE_AUTO` equal to `0`/`false` (case-insensitive), the run refuses before creating any run directory or spending any token, printing the exact opt-out reason and how to turn auto-start back on.",
+    "Part 2: with `--auto` set and `PIPELINE_AUTO` unset or any other value, behavior is identical to today's default lite run (same `lite_task`, same cost caps) \u2014 `--auto` changes nothing about a normal run except this one refusal path.",
+    "Part 2: `--auto` combined with `--continue` is rejected by argument parsing with a clear error, since resuming a paused run is never auto-started.",
+    "Part 2: `pipeline/skills/pipeline/SKILL.md`, `CLAUDE.md` and `.github/copilot-instructions.md` each state, in the same words across the two root files, that an ordinary build or fix request should start `python3 tools/pipeline.py --auto --goal \"<request>\"` unless the user's message asks to skip it or `PIPELINE_AUTO=0` is set, and that `/pipeline` (explicit) never needs `--auto`.",
+    "Failure case: Part 2 \u2014 an unparseable or unexpected `PIPELINE_AUTO` value (e.g. empty string, `maybe`) is treated as auto-start enabled (fail open to today's behavior), never raises, and is covered by a direct test.",
+    "Part 3 (Copilot verified on all surfaces): a new `tools/runtime_doctor.py` (invokable standalone and via a `tools/pipeline.py --check-runtime claude|copilot` option) runs a lightweight, non-session preflight for the chosen runtime and reports one of `ready`, `claude_not_authenticated`, or `copilot_not_authenticated` with the exact remediation command (`claude setup-token` / `copilot` then `/login` and export `COPILOT_GITHUB_TOKEN`), never a raw traceback, and exits non-zero only on the not-ready cases.",
+    "Part 3: `tools/runtimes.py`'s Copilot authentication detection is covered by direct tests that mock both an authenticated and an unauthenticated subprocess result for `CopilotAdapter.run_role`, asserting the existing `InfraError(\"copilot_not_authenticated...\")` path is reached deterministically (no live network call) \u2014 the live, logged-in Copilot run itself is called out as needing a person.",
+    "Part 3: `docs/04-pipeline-plan.md` section 8 (or a clearly linked new subsection) lists, per surface \u2014 Copilot CLI, Copilot in VS Code, Copilot in VS Code Insiders, Claude Code CLI, Claude Code in VS Code \u2014 exactly which part is proven by an automated test in this change and which part (login, a live model call, confirming the skill fires inside that IDE window) can only be confirmed by a person, matching the already-recorded M1b/M1c/M2 status in that same document.",
+    "Failure case: Part 3 \u2014 `tools/runtime_doctor.py` run with neither `CLAUDE_CODE_OAUTH_TOKEN`/`ANTHROPIC_API_KEY` set nor a logged-in Copilot CLI reports both runtimes as not-ready, in that same single invocation, without crashing.",
+    "Part 4 (visible status and notifications): every `save_run_state` call in `tools/pipeline.py` also writes a compact `status.json` (current stage/role, try count, waiting-on-user flag and, when waiting, the exact next command) next to `state.json`; a new `python3 tools/status.py <run-id> [--project <path>]` reads only that file (zero tokens, no new agent call) and prints a one-screen human-readable summary.",
+    "Part 4: whenever a run reaches `WAITING_FOR_GO`, `WAITING_FOR_SCOPE`, `WAITING_FOR_APPROVAL`, `WAITING_FOR_LOCK`, `DONE` or `STOPPED`, a new `tools/notify.py::notify(...)` is called exactly once for that transition, always appending one line to that run's `notifications.log`, and best-effort firing one OS notification (e.g. via `osascript` on macOS) when the notifying command is available on the host.",
+    "Failure case: Part 4 \u2014 on a host with no OS notification command available (e.g. Linux CI), the run still reaches its correct terminal/pause status and `notifications.log` still gets its entry; only the OS popup is silently skipped, never raising or failing the run.",
+    "Failure case: Part 4 \u2014 `tools/status.py` given an unknown `<run-id>` exits with a clear \"unknown run\" message, not a stack trace.",
+    "Part 5 (automatic learning feed): `tools/improve.py::evaluate_trigger_status` counts a lite-mode run's findings toward the 3-tasks-of-one-kind trigger when the finding's `source` is `script` or `manager`, while continuing to exclude lite-mode findings whose `source` is `reviewer` or `tester` (those reflect the cheap lite model, not the benchmarked default-model playbook) \u2014 full and `--quick` runs keep counting every source exactly as today.",
+    "Part 5: a lite run that ends `STOPPED` on a script/scope/lint failure is, with no manual `--report-miss`, visible to `evaluate_trigger_status` on its next evaluation the same way a full/quick `STOPPED` run already is today.",
+    "Part 5: `docs/04-pipeline-plan.md` section 3.5's sentence \"Lite runs do not count toward the Advisor trigger\" is corrected to state the script/manager exception precisely, and section 3.6 is updated to note that a Manager-approved or -rejected rule is still required for every automatically-surfaced trigger \u2014 nothing is applied without the Manager's explicit `--yes`/`--no`.",
+    "Failure case: Part 5 \u2014 a lite run's reviewer- or tester-sourced finding never, by itself, contributes to the 3-task trigger count, verified by a direct test asserting the count is unchanged before and after such a finding is added.",
+    "Every one of the five parts ships with a direct, deterministic test under `tests/` that runs with no live model call (using `FakeRuntimeAdapter` or mocked subprocess output, matching this repo's existing test style) and passes under `python3 -m pytest -q`, plus `ruff` with no new findings.",
+    "The task spec names, for each of the five parts, exactly which acceptance criteria are verified by the automated test suite in this sandbox and which require a person (a real login, a real IDE window, pushing to the separate axon marketplace repo) \u2014 none of the five parts is marked fully 'Done' on the strength of this change alone where a person is still required."
+  ],
+  "ui_check_required": false,
+  "scope_paths": [
+    "tools/package_plugin.py",
+    "tools/pipeline.py",
+    "tools/improve.py",
+    "tools/runtimes.py",
+    "tools/runtime_doctor.py",
+    "tools/status.py",
+    "tools/notify.py",
+    "tools/progress.py",
+    "tools/prompts.py",
+    "pipeline/skills/pipeline/SKILL.md",
+    "CLAUDE.md",
+    ".github/copilot-instructions.md",
+    "docs/04-pipeline-plan.md",
+    "docs/05-axon-pipeline-plugin-plan.md",
+    "tests/test_package_plugin.py",
+    "tests/test_auto_start.py",
+    "tests/test_runtime_doctor.py",
+    "tests/test_status.py",
+    "tests/test_notify.py",
+    "tests/test_improve.py",
+    "tests/test_pipeline.py"
+  ],
+  "expected_test_changes": [],
+  "assumptions": [
+    {
+      "statement": "`tools/project_run.py` and `tools/project_config.py` already let `tools/pipeline.py --project <path>` run this pipeline against an arbitrary external git repository (reading `.axon/config.json` verify commands), so Part 1's packaging work only has to wrap and distribute that existing capability, not build cross-repo execution from scratch.",
+      "status": "checked",
+      "verification": "Read tools/project_run.py (validate_project_target, project_runs_root) and tools/project_config.py (load_project_config) in full; both are generic over any target repo already."
+    },
+    {
+      "statement": "A Developer `--target repo` run can never touch anything under `.claude/` (the whole top-level name is absent from `EDITABLE_TOP` in `tools/workspace_checks.py`, so `is_protected()` blocks it outright), which is why no part of this plan asks the Developer to hand-edit `.claude/` or the generated `.github/agents/*.agent.md` / `.github/skills/*` mirrors directly \u2014 only canonical `pipeline/` sources, root `CLAUDE.md`, and the hand-maintained `.github/copilot-instructions.md`.",
+      "status": "checked",
+      "verification": "Read tools/workspace_checks.py lines 24-86 (EDITABLE_TOP, PROTECTED_DIRS, PROTECTED_STEMS, is_protected) and tools/sync_runtimes.py (no reference to copilot-instructions.md or CLAUDE.md, confirming those two are hand-maintained, not generated)."
+    },
+    {
+      "statement": "Each finding already carries a `source` field (`script`, `reviewer`, `tester`, or `manager`), so Part 5 can filter a lite run's trigger-eligible findings by that field without changing the findings schema.",
+      "status": "checked",
+      "verification": "Read tools/pipeline.py's _execute_build_phase (lines ~800, ~840, ~869) and report_miss (line ~637): every finding appended to state[\"findings\"] already includes {**iss, \"source\": \"script\"|\"reviewer\"|\"tester\"} or {\"source\": \"manager\"}."
+    },
+    {
+      "statement": "No existing test currently pins \"a lite run never counts toward the Advisor trigger\" as a fixed expectation, so narrowing that exclusion in Part 5 is a new capability, not a baseline-test-breaking behavior change.",
+      "status": "checked",
+      "verification": "Grepped tests/test_improve.py and tests/test_lite.py for \"lite\"/\"trigger\"/\"advisor\"/\"evaluate_trigger_status\": no matches in either file."
+    },
+    {
+      "statement": "Copilot CLI's actual login/auth state on the machines that will run this pipeline cannot be fixed by code in this repository; it requires a person running `copilot` then `/login` and exporting `COPILOT_GITHUB_TOKEN`, exactly as already recorded as pending in docs/04-pipeline-plan.md section 8.",
+      "status": "checked",
+      "verification": "Read docs/04-pipeline-plan.md section 8 (\"Still pending... Copilot CLI sign-in\") and tools/runtimes.py's CopilotAdapter.run_role, which already raises InfraError(\"copilot_not_authenticated...\") cleanly on an unauthenticated session with no code defect to fix, only a clearer preflight message to add."
+    },
+    {
+      "statement": "Publishing the Part 1 plugin bundle into a separate, real \"axon marketplace\" repository and confirming `/pipeline` fires automatically inside a live Claude Code or Copilot session in each of the five surfaces are both actions this Developer/Reviewer/Tester sandbox cannot perform or observe.",
+      "status": "untested",
+      "verification": "After each part merges, a person must: (a) run tools/package_plugin.py --out against the real axon marketplace repo checkout and push it there, and (b) open each of Copilot CLI, Copilot in VS Code, Copilot in VS Code Insiders, Claude Code CLI, and Claude Code in VS Code, type one ordinary build/fix request with no slash command, and confirm the pipeline starts and later notifies without further typing."
+    }
+  ],
+  "plan_steps": [
+    "Part 1 - Plugin packaging (one session): add tools/package_plugin.py that reads pipeline/agents/*.md, pipeline/skills/*, and tools/ at a given commit/workspace, renders them with the existing render_agent_markdown (from tools/sync_runtimes.py, used read-only) into (a) a Claude Code plugin shape under --out (.claude-plugin/plugin.json, commands/pipeline.md invoking tools/pipeline.py via ${CLAUDE_PLUGIN_ROOT}) and (b) a Copilot-ready .github/ file tree; add --install <target-repo> for the Copilot tree with git-repo and non-empty-target safety checks; add tests/test_package_plugin.py covering manifest shape, Reviewer-content parity, excluded files, and --install's refusal cases; append the 'what remains manual' subsection to docs/05-axon-pipeline-plugin-plan.md without removing any heading/term tests/test_axon_pipeline_plugin_plan_doc.py already asserts.",
+    "Part 2 - Automatic start with opt-out (one session): add --auto to tools/pipeline.py's argument parser (rejecting --auto with --continue); add the PIPELINE_AUTO=0/false (case-insensitive, else enabled) pre-flight refusal in run_pipeline_start's auto path before any run directory is created; update pipeline/skills/pipeline/SKILL.md with the auto-start-and-opt-out instructions; add the matching one-paragraph routing note, in the same wording, to both CLAUDE.md and .github/copilot-instructions.md; add tests/test_auto_start.py covering default-unset, explicit disable, unrecognized value (fail open), and the --auto/--continue argparse rejection.",
+    "Part 3 - Copilot verified on all surfaces (one session): add tools/runtime_doctor.py with a check_claude()/check_copilot() pair doing a cheap, session-free auth probe (e.g. a short --version/whoami-style subprocess call plus the existing env/INFRA_MARKERS logic from tools/runtimes.py reused, not duplicated) returning ready/not_authenticated with the exact remediation text; wire tools/pipeline.py --check-runtime claude|copilot to it; add tests/test_runtime_doctor.py mocking both authenticated and unauthenticated subprocess output for each runtime; extend docs/04-pipeline-plan.md section 8 with the per-surface automated-vs-needs-a-person table for Copilot CLI, Copilot VS Code, Copilot VS Code Insiders, Claude Code CLI, Claude Code VS Code.",
+    "Part 4 - Visible status and notifications (one session): add tools/status.py (status.json writer called from save_run_state in tools/pipeline.py, plus a standalone --run-id reader) and tools/notify.py (notify(event, summary) appending to notifications.log and best-effort shelling out to an OS notifier, swallowing its own absence/failure); call notify() at every WAITING_FOR_*/DONE/STOPPED transition already present in tools/pipeline.py and tools/improve.py's checkpoint functions; add tests/test_status.py and tests/test_notify.py driving a FakeRuntimeAdapter run through a pause and a stop, asserting exactly one status.json update and one notifications.log line per transition and that a missing OS-notifier command never raises.",
+    "Part 5 - Automatic learning feed (one session): in tools/improve.py's evaluate_trigger_status, change the lite-mode skip so only findings with source in {reviewer, tester} are excluded for lite runs while source in {script, manager} still count (full/--quick runs unchanged); add tests/test_improve.py cases for a lite STOPPED script-failure counting, a lite reviewer/tester finding not counting, and a lite manager-reported miss counting; update docs/04-pipeline-plan.md sections 3.5 and 3.6 to state the corrected exception precisely and reaffirm the Manager's --yes/--no is still required for every rule this now surfaces automatically.",
+    "After each part's branch is reviewed and tested in isolation, the Manager merges it before the next part starts; only after all five are merged does a person run the still-manual checks named in the assumptions (login on each runtime, a live ordinary-request test in each of the five surfaces, and publishing the plugin bundle into the separate axon marketplace repo) to call the overall gap closed."
+  ]
+}
