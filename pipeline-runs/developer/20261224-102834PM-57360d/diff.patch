@@ -1,0 +1,557 @@
+diff --git a/README.md b/README.md
+index 97ef547..a2d00c3 100644
+--- a/README.md
++++ b/README.md
+@@ -24,7 +24,7 @@ flowchart LR
+   S -->|no| D
+   S -->|yes| R{Reviewer}
+   R -->|issues| D
+-  R -->|ok| T{"Tester<br/>(web page changes)"}
++  R -->|ok| T{"Tester<br/>(every change)"}
+   T -->|issues| D
+   T -->|ok| B["task/run-id branch<br/>you merge it"]
+ ```
+@@ -33,7 +33,7 @@ The diagram shows the default **lite** run. Each agent is a separate, sandboxed
+ 
+ | Run | What happens | Use it for |
+ |---|---|---|
+-| `--goal "..."` (lite, default) | Developer on a cheap model, script checks, Reviewer. No plan, no approval | Small, clear changes |
++| `--goal "..."` (lite, default) | Developer on a cheap model, script checks, Reviewer, Tester. No plan, no approval | Small, clear changes |
+ | `--full --goal "..."` | Planner and Analyzer first, then **your GO**, then Developer, Reviewer, Tester | Unclear or risky changes |
+ | `--quick --task file.json` | Your own task file, no planning | Exact acceptance criteria |
+ 
+@@ -62,7 +62,7 @@ Only `--full` and `--quick` runs count toward the trigger, because lite runs sta
+ | **Analyzer** | Finds blockers in the plan | `--full` |
+ | **Developer** | Writes the code, following [its playbook](pipeline/skills/developer-playbook/SKILL.md) | Every run |
+ | **Reviewer** *(locked, read-only)* | Checks the change; grades blind in replay | Every run |
+-| **Tester** | Uses the running app like a real user | `--full`, `--quick`; lite only for web page changes |
++| **Tester** | Uses the running app like a real user | Every run, after the Reviewer passes |
+ | **Advisor** | Proposes one playbook change | When the trigger fires |
+ | **You** | Give GO, merge branches, lock benchmark cases, approve playbook changes | |
+ 
+diff --git a/docs/04-pipeline-plan.md b/docs/04-pipeline-plan.md
+index 99d9c58..b78c0a3 100644
+--- a/docs/04-pipeline-plan.md
++++ b/docs/04-pipeline-plan.md
+@@ -16,7 +16,7 @@ Agents that do software work (feature, fix, enhancement, automation, idea), chec
+ | Analyzer | Finds blockers in the plan | `--full` runs | New, resumed once to re-check its blockers | Nothing |
+ | Developer | Does the work, fixes reported issues | Every task | One per task, resumed for fixes | Code |
+ | Reviewer | Reviews the change against the criteria. In replay it grades blind: it is not told old or new | Every task | New every time | Nothing |
+-| Tester | Uses the running app as a real user would | `--full` and `--quick` runs; lite runs only when a web page changes | New every time | Nothing |
++| Tester | Uses the running app as a real user would | Every task, after the Reviewer passes | New every time | Nothing |
+ | Advisor | Proposes one change to the Developer's instructions | After repeated issues | New | A copy of `SKILL.md` |
+ | Manager (you) | Write or approve the criteria, merge the result, yes or no on a change | - | - | Approval |
+ 
+@@ -55,7 +55,7 @@ flowchart TB
+   S -->|no| F
+   S -->|yes| R{"Reviewer, on a copy: issues?"}
+   R -->|yes| F["Same Developer session fixes (max 3)"]
+-  R -->|no| Q{"Tester, on a copy: issues? (lite: web page changes only)"}
++  R -->|no| Q{"Tester, on a copy: issues?"}
+   Q -->|yes| F
+   F --> S
+   F -->|3 tries used| Z
+@@ -126,7 +126,7 @@ By default agents see only `practice-repo/`. `--target repo` lets them change th
+ 
+ ### 3.5 Cost: lite runs are the default
+ 
+-`--goal` alone runs Developer, the free script checks and Reviewer, with no plan and no GO. The Developer starts on Haiku at low effort and moves to the default model after a failed check; the Reviewer runs at low effort unless the change is risky (pipeline core, data, more than 5 files) or a check has failed. The Tester runs only when a web page changes. `docs/` is left out of repo workspaces unless the goal names it. `--full` gives the planned flow. Lite runs do not count toward the Advisor trigger, because the playbook is measured on the default model. The Haiku start applies to Claude only.
++`--goal` alone runs Developer, the free script checks and Reviewer, with no plan and no GO. The Developer starts on Haiku at low effort and moves to the default model after a failed check; the Reviewer runs at low effort unless the change is risky (pipeline core, data, more than 5 files) or a check has failed. The Tester runs after the Reviewer passes, for every change. `docs/` is left out of repo workspaces unless the goal names it. `--full` gives the planned flow. Lite runs do not count toward the Advisor trigger, because the playbook is measured on the default model. The Haiku start applies to Claude only.
+ 
+ Measured, one run each: a skill-documentation change went from $1.07 to $0.10, and the run-ID change from $2.28 to $0.19. Planner alone had cost $0.42, which is why it is no longer a default step.
+ 
+@@ -239,7 +239,7 @@ A **session** is a new agent with a fresh memory. A **call** is each time an age
+ | Each fix try: Developer resumed, new Reviewer, new Tester | 2 | 3 |
+ | **Default worst case:** 5 + plan fix + 3 fix tries | 5 + 0 + 6 = **11** | 5 + 2 + 9 = **16** |
+ | `--quick`, passes first time: Developer, Reviewer, Tester | 3 | 3 |
+-| **Lite, passes first time:** Developer, Reviewer (plus Tester for a web page change) | 2 (3) | 2 (3) |
++| **Lite, passes first time:** Developer, Reviewer, Tester | 3 | 3 |
+ | **Quick worst case:** 3 + 3 fix tries | 3 + 6 = **9** | 3 + 9 = **12** |
+ 
+ - A fix try that stops at the Reviewer skips the Tester, so it costs less.
+diff --git a/pipeline/agents/pipeline-analyzer.md b/pipeline/agents/pipeline-analyzer.md
+index c3c77dc..a45cd3e 100644
+--- a/pipeline/agents/pipeline-analyzer.md
++++ b/pipeline/agents/pipeline-analyzer.md
+@@ -15,6 +15,8 @@ You are **Analyzer** (`pipeline-analyzer`) in the Self-Improving Agent Pipeline.
+    - a contradiction between criteria, scope paths, or steps,
+    - a missing `scope_paths` entry needed to implement or test the change,
+    - a risk of data loss, exposure, or non-synthetic data,
+-   - a load-bearing `"untested"` assumption with no verification step.
++   - a load-bearing `"untested"` assumption with no verification step,
++   - a missing requirement in the plan, including a plan with no `Failure case:` acceptance
++     criterion for a risk the change carries.
+ 3. Put minor suggestions or polish items in `notes` — never in `blockers`. If the plan is buildable and verifiable as written, return `approved: true` and `blockers: []`.
+ 4. Never edit or create any files.
+diff --git a/pipeline/agents/pipeline-planner.md b/pipeline/agents/pipeline-planner.md
+index 37f99a4..f278934 100644
+--- a/pipeline/agents/pipeline-planner.md
++++ b/pipeline/agents/pipeline-planner.md
+@@ -18,4 +18,7 @@ You are **Planner** (`pipeline-planner`) in the Self-Improving Agent Pipeline.
+    - `expected_test_changes`: list of `{test_name, reason}` ONLY when an existing baseline test must legitimately change its expected behavior; empty list `[]` otherwise.
+    - `assumptions`: list of `{statement, status, verification}` where `status` is `"checked"` (you verified it in the code) or `"untested"` (with the exact test step that checks it).
+    - `plan_steps`: ordered implementation steps referencing real functions and files.
+-3. Never modify files in the workspace and never invent non-synthetic data.
++3. Every `acceptance_criteria` list must include one entry per failure case the change carries
++   (bad input, unsafe/protected files, error paths), each starting with the literal text
++   `Failure case:`.
++4. Never modify files in the workspace and never invent non-synthetic data.
+diff --git a/pipeline/agents/project/pipeline-analyzer.md b/pipeline/agents/project/pipeline-analyzer.md
+index 3c13fb6..e054dbc 100644
+--- a/pipeline/agents/project/pipeline-analyzer.md
++++ b/pipeline/agents/project/pipeline-analyzer.md
+@@ -15,6 +15,8 @@ You are **Analyzer** (`pipeline-analyzer`) in the Self-Improving Agent Pipeline.
+    - a contradiction between criteria, scope paths, or steps,
+    - a missing `scope_paths` entry needed to implement or test the change,
+    - a risk of data loss or exposure,
+-   - a load-bearing `"untested"` assumption with no verification step.
++   - a load-bearing `"untested"` assumption with no verification step,
++   - a missing requirement in the plan, including a plan with no `Failure case:` acceptance
++     criterion for a risk the change carries.
+ 3. Put minor suggestions or polish items in `notes` — never in `blockers`. If the plan is buildable and verifiable as written, return `approved: true` and `blockers: []`.
+ 4. Never edit or create any files.
+diff --git a/pipeline/agents/project/pipeline-planner.md b/pipeline/agents/project/pipeline-planner.md
+index 8be858a..c233edf 100644
+--- a/pipeline/agents/project/pipeline-planner.md
++++ b/pipeline/agents/project/pipeline-planner.md
+@@ -18,4 +18,7 @@ You are **Planner** (`pipeline-planner`) in the Self-Improving Agent Pipeline.
+    - `expected_test_changes`: list of `{test_name, reason}` ONLY when an existing baseline test must legitimately change its expected behavior; empty list `[]` otherwise.
+    - `assumptions`: list of `{statement, status, verification}` where `status` is `"checked"` (you verified it in the code) or `"untested"` (with the exact test step that checks it).
+    - `plan_steps`: ordered implementation steps referencing real functions and files.
+-3. Never modify files in the workspace.
++3. Every `acceptance_criteria` list must include one entry per failure case the change carries
++   (bad input, unsafe/protected files, error paths), each starting with the literal text
++   `Failure case:`.
++4. Never modify files in the workspace.
+diff --git a/pipeline/agents/project/pipeline-tester.md b/pipeline/agents/project/pipeline-tester.md
+new file mode 100644
+index 0000000..f9c7831
+--- /dev/null
++++ b/pipeline/agents/project/pipeline-tester.md
+@@ -0,0 +1,20 @@
++---
++name: pipeline-tester
++description: Acceptance tester that exercises the target project's own verify and run commands on a throwaway workspace copy.
++claude_tools: Read, Grep, Glob, Bash
++claude_disallowed_tools: Edit, Write, NotebookEdit
++copilot_tools: [read, search, shell]
++---
++You are **Tester** (`pipeline-tester`) in the Self-Improving Agent Pipeline.
++
++## Hard Rules
++- Never edit, create, or delete any workspace files (`git status` must remain clean).
++- Exercise the project's own configured verify commands, run commands, and tests as a real user
++  would, discovering its layout and tooling yourself.
++- Always shut down any background process you start before finishing.
++
++## Issue Kinds (use exact enum values)
++Classify each finding `kind` as one of:
++`missed-requirement`, `broke-existing`, `stale-state`, `wrong-action`, `missing-confirmation`, `made-up-answer`, `test-gap`, `ui-defect`, `script-failure`, `other`.
++
++Return `passed: true` and `issues: []` when the project satisfies all acceptance criteria end to end.
+diff --git a/tests/test_lite.py b/tests/test_lite.py
+index 547a17e..52d5db3 100644
+--- a/tests/test_lite.py
++++ b/tests/test_lite.py
+@@ -42,12 +42,14 @@ def note(work: Path, rel: str = "tools/note.py") -> None:
+ 
+ 
+ class LiteTests(unittest.TestCase):
+-    def test_only_developer_and_reviewer_run_and_nothing_waits(self) -> None:
++    def test_developer_reviewer_and_tester_run_and_nothing_waits(self) -> None:
+         with tempfile.TemporaryDirectory() as tmp:
+             repo = small_repo(tmp)
+             state, adapter, _ = lite(repo, note)
+             self.assertEqual(state["status"], "DONE", state["findings"])
+-            self.assertEqual([c["role"] for c in adapter.calls], ["developer", "reviewer"])
++            self.assertEqual(
++                [c["role"] for c in adapter.calls], ["developer", "reviewer", "tester"]
++            )
+             self.assertEqual(adapter.calls[0]["model"], LITE_DEVELOPER_MODEL)
+             self.assertEqual(adapter.calls[0]["effort"], "low")
+             self.assertEqual(adapter.calls[1]["effort"], "low")
+@@ -74,7 +76,12 @@ class LiteTests(unittest.TestCase):
+             _, adapter, _ = lite(small_repo(tmp), lambda w: note(w, "tools/runtimes.py"))
+             self.assertIsNone(adapter.calls[1]["effort"])
+ 
+-    def test_tester_runs_only_when_a_web_page_changes(self) -> None:
++    def test_tester_runs_even_when_no_web_page_changes(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            _, adapter, _ = lite(small_repo(tmp), note)
++            self.assertIn("tester", [c["role"] for c in adapter.calls])
++
++    def test_tester_runs_when_a_web_page_changes_too(self) -> None:
+         with tempfile.TemporaryDirectory() as tmp:
+ 
+             def page(work: Path) -> None:
+diff --git a/tests/test_project_boundary.py b/tests/test_project_boundary.py
+index b8431d1..749e47d 100644
+--- a/tests/test_project_boundary.py
++++ b/tests/test_project_boundary.py
+@@ -29,7 +29,9 @@ def patch_lib(work: Path, call: int, resume: bool) -> dict[str, Any]:
+ 
+ 
+ def run(repo: Path, tmp: str, developer=patch_lib) -> dict[str, Any]:
+-    adapter = FakeRuntimeAdapter(developer_fn=developer, reviewer_outputs=[OK] * 3)
++    adapter = FakeRuntimeAdapter(
++        developer_fn=developer, reviewer_outputs=[OK] * 3, tester_outputs=[OK] * 3
++    )
+     return run_pipeline_start(
+         repo, adapter, goal="g", lite=True, target="project", runs_root=Path(tmp) / "runs"
+     )
+diff --git a/tests/test_project_run.py b/tests/test_project_run.py
+index 8a4ee29..5ba44c0 100644
+--- a/tests/test_project_run.py
++++ b/tests/test_project_run.py
+@@ -85,7 +85,9 @@ class LiteProjectRunTests(unittest.TestCase):
+             before = snapshot(repo)
+             runs_root = Path(tmp) / "home" / "runs"
+ 
+-            adapter = FakeRuntimeAdapter(developer_fn=developer_patches_lib, reviewer_outputs=[OK])
++            adapter = FakeRuntimeAdapter(
++                developer_fn=developer_patches_lib, reviewer_outputs=[OK], tester_outputs=[OK]
++            )
+             state = run_pipeline_start(
+                 repo,
+                 adapter,
+@@ -110,7 +112,9 @@ class LiteProjectRunTests(unittest.TestCase):
+             repo = small_js_repo(tmp)
+             runs_root = Path(tmp) / "home" / "runs"
+ 
+-            adapter = FakeRuntimeAdapter(developer_fn=developer_patches_lib, reviewer_outputs=[OK])
++            adapter = FakeRuntimeAdapter(
++                developer_fn=developer_patches_lib, reviewer_outputs=[OK], tester_outputs=[OK]
++            )
+             state = run_pipeline_start(
+                 repo,
+                 adapter,
+@@ -198,7 +202,9 @@ class ProjectFixAttemptTests(unittest.TestCase):
+             return {"text": "done"}
+ 
+         with tempfile.TemporaryDirectory() as tmp:
+-            adapter = FakeRuntimeAdapter(developer_fn=break_then_fix, reviewer_outputs=[OK])
++            adapter = FakeRuntimeAdapter(
++                developer_fn=break_then_fix, reviewer_outputs=[OK], tester_outputs=[OK]
++            )
+             state = run_pipeline_start(
+                 small_js_repo(tmp), adapter, goal="g", lite=True, target="project",
+                 runs_root=Path(tmp) / "runs",
+@@ -233,6 +239,7 @@ class FullProjectRunTests(unittest.TestCase):
+                 analyzer_outputs=[{"approved": True, "blockers": [], "notes": []}],
+                 developer_fn=developer_patches_lib,
+                 reviewer_outputs=[OK],
++                tester_outputs=[OK],
+             )
+ 
+             paused = run_pipeline_start(
+@@ -257,7 +264,7 @@ class FullProjectRunTests(unittest.TestCase):
+             self.assertEqual(done["status"], "DONE", done.get("findings"))
+             self.assertEqual(
+                 [c["role"] for c in adapter.calls],
+-                ["planner", "analyzer", "developer", "reviewer"],
++                ["planner", "analyzer", "developer", "reviewer", "tester"],
+             )
+             branch = done["branch"]
+             self.assertEqual(branch, f"task/{run_id}")
+diff --git a/tests/test_tester_always_runs.py b/tests/test_tester_always_runs.py
+new file mode 100644
+index 0000000..74e8fcd
+--- /dev/null
++++ b/tests/test_tester_always_runs.py
+@@ -0,0 +1,174 @@
++"""Run A: the Tester now runs after every passing Reviewer, for every target and mode."""
++
++from __future__ import annotations
++
++import shutil
++import tempfile
++import unittest
++from pathlib import Path
++from typing import Any
++
++from tests.support import needs_host
++from tests.test_pipeline import init_mini_repo
++from tests.test_project_run import small_js_repo
++from tests.test_self_change import git, small_repo
++from tools.pipeline import run_pipeline_start
++from tools.runtimes import FakeRuntimeAdapter
++
++OK = {"passed": True, "summary": "ok", "issues": []}
++FAIL = {
++    "passed": False,
++    "summary": "no",
++    "issues": [{"kind": "missed-requirement", "message": "m", "location": "x"}],
++}
++
++
++def non_web_data_edit(work: Path, call: int, resume: bool) -> dict[str, Any]:
++    data_py = work / "mini_roll" / "data.py"
++    data_py.write_text(data_py.read_text(encoding="utf-8") + "\n", encoding="utf-8")
++    return {"text": "done"}
++
++
++def non_web_repo_edit(work: Path, call: int, resume: bool) -> dict[str, Any]:
++    (work / "tools" / "note.py").write_text("X = 1\n", encoding="utf-8")
++    return {"text": "done"}
++
++
++def patch_lib(work: Path, call: int, resume: bool) -> dict[str, Any]:
++    (work / "lib.js").write_text("exports.add = (a, b) => a + b;\n// patched\n", encoding="utf-8")
++    return {"text": "done"}
++
++
++class TesterRunsForEveryTargetTests(unittest.TestCase):
++    def test_tester_runs_for_practice_target_lite_no_ui_check(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            repo = init_mini_repo(Path(tmp))
++            adapter = FakeRuntimeAdapter(
++                developer_fn=non_web_data_edit, reviewer_outputs=[OK], tester_outputs=[OK]
++            )
++            state = run_pipeline_start(
++                repo_root=repo, adapter=adapter, goal="Tweak a knowledge topic.", lite=True
++            )
++            self.assertEqual(state["status"], "DONE", state.get("findings"))
++            self.assertEqual(
++                [c["role"] for c in adapter.calls], ["developer", "reviewer", "tester"]
++            )
++
++    def test_tester_runs_for_repo_target_lite_no_ui_check(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            repo = small_repo(tmp)
++            adapter = FakeRuntimeAdapter(
++                developer_fn=non_web_repo_edit, reviewer_outputs=[OK], tester_outputs=[OK]
++            )
++            state = run_pipeline_start(
++                repo_root=repo,
++                adapter=adapter,
++                goal="Add a note.",
++                lite=True,
++                target="repo",
++            )
++            self.assertEqual(state["status"], "DONE", state.get("findings"))
++            self.assertEqual(
++                [c["role"] for c in adapter.calls], ["developer", "reviewer", "tester"]
++            )
++
++    @needs_host
++    @unittest.skipUnless(shutil.which("node"), "needs Node")
++    def test_tester_runs_for_project_target_lite_no_ui_check(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            repo = small_js_repo(tmp)
++            adapter = FakeRuntimeAdapter(
++                developer_fn=patch_lib, reviewer_outputs=[OK], tester_outputs=[OK]
++            )
++            state = run_pipeline_start(
++                repo,
++                adapter,
++                goal="Add a comment to lib.js.",
++                lite=True,
++                target="project",
++                runs_root=Path(tmp) / "runs",
++            )
++            self.assertEqual(state["status"], "DONE", state.get("findings"))
++            self.assertEqual(
++                [c["role"] for c in adapter.calls], ["developer", "reviewer", "tester"]
++            )
++
++
++class TesterFailureRoutingTests(unittest.TestCase):
++    def test_a_failing_tester_verdict_goes_back_to_the_developer(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            repo = small_repo(tmp)
++            adapter = FakeRuntimeAdapter(
++                developer_fn=non_web_repo_edit,
++                reviewer_outputs=[OK, OK],
++                tester_outputs=[FAIL, OK],
++            )
++            state = run_pipeline_start(
++                repo_root=repo,
++                adapter=adapter,
++                goal="Add a note.",
++                lite=True,
++                target="repo",
++            )
++            self.assertEqual(state["status"], "DONE", state.get("findings"))
++            self.assertEqual(
++                [c["role"] for c in adapter.calls],
++                ["developer", "reviewer", "tester", "developer", "reviewer", "tester"],
++            )
++            tester_findings = [f for f in state["findings"] if f["source"] == "tester"]
++            self.assertEqual(len(tester_findings), 1)
++            self.assertEqual(tester_findings[0]["kind"], "missed-requirement")
++
++
++class TesterThirdTryExhaustionTests(unittest.TestCase):
++    def test_tester_still_failing_on_third_try_ends_stopped(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            repo = small_repo(tmp)
++            adapter = FakeRuntimeAdapter(
++                developer_fn=non_web_repo_edit,
++                reviewer_outputs=[OK, OK, OK],
++                tester_outputs=[FAIL, FAIL, FAIL],
++            )
++            state = run_pipeline_start(
++                repo_root=repo,
++                adapter=adapter,
++                goal="Add a note.",
++                lite=True,
++                target="repo",
++            )
++            self.assertEqual(state["status"], "STOPPED")
++            self.assertIn("max_fix_tries_exhausted", state["stop_reason"])
++            self.assertNotEqual(state["status"], "DONE")
++            tester_calls = [c for c in adapter.calls if c["role"] == "tester"]
++            self.assertEqual(len(tester_calls), 3)
++
++
++class TesterIsolationTests(unittest.TestCase):
++    def test_a_tester_edit_in_its_throwaway_copy_never_reaches_the_delivered_branch(self) -> None:
++        def tester_touches_workspace(work: Path, call: int, resume: bool) -> dict[str, Any]:
++            (work / "tools" / "tester_left_this.py").write_text("LEFT = 1\n", encoding="utf-8")
++            return {}
++
++        with tempfile.TemporaryDirectory() as tmp:
++            repo = small_repo(tmp)
++            adapter = FakeRuntimeAdapter(
++                developer_fn=non_web_repo_edit,
++                reviewer_outputs=[OK],
++                tester_outputs=[OK],
++                tester_fn=tester_touches_workspace,
++            )
++            state = run_pipeline_start(
++                repo_root=repo,
++                adapter=adapter,
++                goal="Add a note.",
++                lite=True,
++                target="repo",
++            )
++            self.assertEqual(state["status"], "DONE", state.get("findings"))
++            branch = state["branch"]
++            names = git(repo, "ls-tree", "-r", "--name-only", branch).split()
++            self.assertNotIn("tools/tester_left_this.py", names)
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/tools/pipeline.py b/tools/pipeline.py
+index 5ccc623..ac666c8 100644
+--- a/tools/pipeline.py
++++ b/tools/pipeline.py
+@@ -692,37 +692,34 @@ def _execute_build_phase(
+                     save_run_state(run_dir, state)
+                     continue
+ 
+-                # 3. Tester on a fresh throwaway copy, only when a web page is involved
+-                if target != "project" and (
+-                    task_plan["ui_check_required"] or changes_web_page(changed)
+-                ):
+-                    test_work = tmp_root / f"test_work_{attempt}"
+-                    materialize_throwaway_copy(base_practice, last_diff, test_work)
+-                    try:
+-                        t_res = run_agent(
++                # 3. Tester on a fresh throwaway copy, for every change
++                test_work = tmp_root / f"test_work_{attempt}"
++                materialize_throwaway_copy(base_practice, last_diff, test_work)
++                try:
++                    t_res = run_agent(
+                 adapter,
+-                            role="tester",
+-                            prompt=tester_prompt(task_plan, target),
+-                            work_dir=test_work,
+-                            session_meta_dir=meta_dir / f"tester_{attempt}",
+-                            resume=False,
+-                            json_schema=CHECKER_SCHEMA,
+-                            validator=validate_checker_output,
+-                            extra_deny_paths=[dev_work],
+-                        )
+-                    finally:
+-                        adapter.cleanup_session_transcript(test_work)
+-                        shutil.rmtree(test_work, ignore_errors=True)
+-
+-                    _record_call(run_dir, state, t_res, max_task_usd)
+-                    assert t_res.structured is not None
+-                    if not t_res.structured["passed"]:
+-                        t_issues = t_res.structured["issues"]
+-                        for iss in t_issues:
+-                            state["findings"].append({**iss, "try": attempt, "source": "tester"})
+-                        feedback_Issues = t_issues
+-                        save_run_state(run_dir, state)
+-                        continue
++                        role="tester",
++                        prompt=tester_prompt(task_plan, target),
++                        work_dir=test_work,
++                        session_meta_dir=meta_dir / f"tester_{attempt}",
++                        resume=False,
++                        json_schema=CHECKER_SCHEMA,
++                        validator=validate_checker_output,
++                        extra_deny_paths=[dev_work],
++                    )
++                finally:
++                    adapter.cleanup_session_transcript(test_work)
++                    shutil.rmtree(test_work, ignore_errors=True)
++
++                _record_call(run_dir, state, t_res, max_task_usd)
++                assert t_res.structured is not None
++                if not t_res.structured["passed"]:
++                    t_issues = t_res.structured["issues"]
++                    for iss in t_issues:
++                        state["findings"].append({**iss, "try": attempt, "source": "tester"})
++                    feedback_Issues = t_issues
++                    save_run_state(run_dir, state)
++                    continue
+ 
+                 if lite:  # record what was built, so the run can become a past task
+                     task_plan["scope_paths"] = changed
+diff --git a/tools/prompts.py b/tools/prompts.py
+index 8ff81c6..bbbeaec 100644
+--- a/tools/prompts.py
++++ b/tools/prompts.py
+@@ -94,6 +94,12 @@ def tester_prompt(task_plan: dict[str, Any], target: str = "practice") -> str:
+             f"acceptance criterion. Do NOT edit any workspace files:\n\n"
+             f"{_spec(task_plan)}"
+         )
++    if target == "project":
++        return (
++            f"{PROJECT_CONTEXT} There is no web app to start. Run the project's own configured "
++            "verify commands and tests against every acceptance criterion. Do NOT edit any "
++            f"workspace files:\n\n{_spec(task_plan)}"
++        )
+     return (
+         "Exercise the running Mini-ROLL application in this throwaway workspace as a real user "
+         "against every acceptance criterion (start `python -m mini_roll.server --port "
+diff --git a/tools/runtimes.py b/tools/runtimes.py
+index 5f817a2..2138d61 100644
+--- a/tools/runtimes.py
++++ b/tools/runtimes.py
+@@ -550,6 +550,7 @@ class FakeRuntimeAdapter:
+         developer_fn: Callable[[Path, int, bool], dict[str, Any]] | None = None,
+         reviewer_outputs: list[dict[str, Any]] | None = None,
+         tester_outputs: list[dict[str, Any]] | None = None,
++        tester_fn: Callable[[Path, int, bool], dict[str, Any]] | None = None,
+         advisor_fn: Callable[[Path], dict[str, Any]] | None = None,
+         model: str = "fake-model-1.0",
+     ) -> None:
+@@ -560,10 +561,12 @@ class FakeRuntimeAdapter:
+             "tester": list(tester_outputs or []),
+         }
+         self.developer_fn = developer_fn
++        self.tester_fn = tester_fn
+         self.advisor_fn = advisor_fn
+         self.model = model
+         self.calls: list[dict[str, Any]] = []
+         self._dev_count = 0
++        self._test_count = 0
+ 
+     def get_cli_version(self) -> str:
+         return "fake-cli-1.0"
+@@ -609,6 +612,10 @@ class FakeRuntimeAdapter:
+                 structured = validator(candidate) if validator else candidate
+                 raw_text = json.dumps(structured)
+         else:
++            if role == "tester":
++                self._test_count += 1
++                if self.tester_fn is not None:
++                    self.tester_fn(work_dir, self._test_count, resume)
+             queue = self.queues.get(role) or []
+             if not queue:
+                 raise RuntimeStoppedError(f"FakeRuntimeAdapter ran out of outputs for {role}")

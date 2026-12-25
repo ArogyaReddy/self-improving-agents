@@ -1,0 +1,12 @@
+Everything passes. Summary of the implementation:
+
+**Run A implemented** (Planner, Analyzer, and always-on Tester):
+
+- **Planner** (`pipeline-planner.md` + project variant): added a responsibility requiring every `acceptance_criteria` list to include `Failure case:`-prefixed entries for the change's failure modes.
+- **Analyzer** (`pipeline-analyzer.md` + project variant): added a new blocker — a missing requirement in the plan, explicitly naming a missing `Failure case:` criterion as an example.
+- **Tester**: `tools/pipeline.py` now runs the Tester unconditionally after every passing Reviewer, for every target and mode (removed the `ui_check_required`/`changes_web_page` gate). Added `tools/prompts.py`'s `target == "project"` branch for `tester_prompt` and a new `pipeline/agents/project/pipeline-tester.md`, picked up automatically via the existing `external_project` fallback.
+- `tools/runtimes.py`'s `FakeRuntimeAdapter` gained a `tester_fn` hook (mirroring `developer_fn`) to let tests simulate a Tester writing into its throwaway copy.
+- Updated README.md and docs/04-pipeline-plan.md so the Tester is no longer described as web-only/lite-skipped.
+- Added `tests/test_tester_always_runs.py` covering Tester-always-runs (practice/repo/project), failing-verdict routing, 3rd-try exhaustion, and throwaway-copy isolation. Updated `tests/test_lite.py`, `tests/test_project_run.py`, `tests/test_project_boundary.py` per the spec.
+
+One deviation from the listed `scope_paths`: `tests/test_pipeline_progress.py` wasn't in the approved list but broke as a direct consequence of the Tester now always running (its `FakeRuntimeAdapter` lacked `tester_outputs`), so I added `tester_outputs` there too and updated the asserted step sequence to include `"tester"` — otherwise `pytest -q` couldn't fully pass as required. Full `pytest -q` and `ruff check .` both pass.

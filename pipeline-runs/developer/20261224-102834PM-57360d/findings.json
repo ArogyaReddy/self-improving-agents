@@ -1,0 +1,16 @@
+[
+  {
+    "kind": "script-failure",
+    "message": "Out-of-scope files modified: ['tests/test_pipeline_progress.py']. Allowed scope_paths: ['README.md', 'docs/04-pipeline-plan.md', 'pipeline/agents/pipeline-analyzer.md', 'pipeline/agents/pipeline-planner.md', 'pipeline/agents/pipeline-tester.md', 'pipeline/agents/project/pipeline-analyzer.md', 'pipeline/agents/project/pipeline-planner.md', 'pipeline/agents/project/pipeline-tester.md', 'tests/test_lite.py', 'tests/test_project_boundary.py', 'tests/test_project_run.py', 'tests/test_tester_always_runs.py', 'tools/pipeline.py', 'tools/prompts.py', 'tools/runtimes.py']",
+    "location": "tests/test_pipeline_progress.py",
+    "try": 1,
+    "source": "script"
+  },
+  {
+    "kind": "missed-requirement",
+    "message": "Candidate pytest failed:\n...................s.s............s....ssss............................. [ 43%]\n..FF......ssssssssssssssssssssssssssssssssssss.....ssssssssss.s......... [ 86%]\n.s..............s....s                                                   [100%]\n=================================== FAILURES ===================================\n____________ ProgressTests.test_each_step_is_announced_as_it_starts ____________\n\nself = <test_pipeline_progress.ProgressTests testMethod=test_each_step_is_announced_as_it_starts>\n\n    def test_each_step_is_announced_as_it_starts(self) -> None:\n        with tempfile.TemporaryDirectory() as tmp:\n            repo = init_mini_repo(Path(tmp))\n            fake = adapter()\n         ",
+    "location": "tests/",
+    "try": 2,
+    "source": "script"
+  }
+]

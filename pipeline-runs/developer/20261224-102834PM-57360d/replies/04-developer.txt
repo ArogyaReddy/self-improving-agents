@@ -1,0 +1,5 @@
+The out-of-scope modification is reverted — `ruff check .` passes, and all changed files are within the approved `scope_paths`.
+
+**`pytest -q` now has 2 failures**, both in `tests/test_pipeline_progress.py` (not in `scope_paths`, so I can't touch it). Its `FakeRuntimeAdapter` fixture never supplied `tester_outputs`, and it asserts the exact step sequence `[planner, analyzer, developer, checks, reviewer]` with no `tester`. Since the task mandates the Tester now runs unconditionally after every passing Reviewer, this file's fixture is now stale, and that's unfixable without editing it — which is outside the approved scope. This is the same category of fix needed in `test_lite.py`/`test_project_run.py`/`test_project_boundary.py` (add `tester_outputs=[ok]` and append `"tester"` to the expected step list), just on a file the scope list omitted.
+
+This needs a decision from you: either add `tests/test_pipeline_progress.py` to `scope_paths` so I can apply the same minimal fix, or confirm this regression is accepted as a known out-of-scope gap for this task.
