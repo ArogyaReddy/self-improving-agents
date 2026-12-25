@@ -1,0 +1,70 @@
+Who is who:
+  🟦 PLANNER   writes the plan
+  🟪 ANALYZER  checks the plan for blockers
+  🟩 DEVELOPER writes the code
+  ⬜ CHECKS    tests, lint and scope (no AI)
+  🟨 REVIEWER  reviews the change
+  🟧 TESTER    runs the change and tries to break it
+  🟫 ADVISOR   proposes a playbook change
+  🟥 MANAGER   you: approve and merge
+[11:58:24] 🟥 MANAGER   run 20261225-115824AM-acc854 - follow with: tail -f /Users/arog/02-ai/self-improving-agents/pipeline-runs/developer/20261225-115824AM-acc854/progress.log
+[11:58:24] 🟦 PLANNER   ▶ started - writes the plan
+[11:58:54] 🟦 PLANNER   … still working (30s, limit 30m)
+[11:59:24] 🟦 PLANNER   … still working (1m00s, limit 30m)
+[11:59:54] 🟦 PLANNER   … still working (1m30s, limit 30m)
+[12:00:24] 🟦 PLANNER   … still working (2m00s, limit 30m)
+[12:00:54] 🟦 PLANNER   … still working (2m30s, limit 30m)
+[12:01:24] 🟦 PLANNER   … still working (3m00s, limit 30m)
+[12:01:54] 🟦 PLANNER   … still working (3m30s, limit 30m)
+[12:02:24] 🟦 PLANNER   … still working (4m00s, limit 30m)
+[12:02:54] 🟦 PLANNER   … still working (4m30s, limit 30m)
+[12:03:24] 🟦 PLANNER   … still working (5m00s, limit 30m)
+[12:03:54] 🟦 PLANNER   … still working (5m30s, limit 30m)
+[12:04:24] 🟦 PLANNER   … still working (6m00s, limit 30m)
+[12:04:54] 🟦 PLANNER   … still working (6m30s, limit 30m)
+[12:05:24] 🟦 PLANNER   … still working (7m00s, limit 30m)
+[12:05:54] 🟦 PLANNER   … still working (7m30s, limit 30m)
+[12:06:24] 🟦 PLANNER   … still working (8m00s, limit 30m)
+[12:06:54] 🟦 PLANNER   … still working (8m30s, limit 30m)
+[12:07:24] 🟦 PLANNER   … still working (9m00s, limit 30m)
+[12:07:54] 🟦 PLANNER   … still working (9m30s, limit 30m)
+[12:08:25] 🟦 PLANNER   … still working (10m00s, limit 30m)
+[12:08:55] 🟦 PLANNER   … still working (10m30s, limit 30m)
+[12:09:25] 🟦 PLANNER   … still working (11m00s, limit 30m)
+[12:09:55] 🟦 PLANNER   … still working (11m30s, limit 30m)
+[12:10:25] 🟦 PLANNER   … still working (12m00s, limit 30m)
+[12:10:55] 🟦 PLANNER   … still working (12m30s, limit 30m)
+[12:11:25] 🟦 PLANNER   … still working (13m00s, limit 30m)
+[12:11:55] 🟦 PLANNER   … still working (13m30s, limit 30m)
+[12:12:25] 🟦 PLANNER   … still working (14m00s, limit 30m)
+[12:12:55] 🟦 PLANNER   … still working (14m30s, limit 30m)
+[12:13:25] 🟦 PLANNER   … still working (15m00s, limit 30m)
+[12:13:55] 🟦 PLANNER   … still working (15m30s, limit 30m)
+[12:14:25] 🟦 PLANNER   … still working (16m00s, limit 30m)
+[12:14:55] 🟦 PLANNER   … still working (16m30s, limit 30m)
+[12:15:25] 🟦 PLANNER   … still working (17m00s, limit 30m)
+[12:15:55] 🟦 PLANNER   … still working (17m30s, limit 30m)
+[12:16:25] 🟦 PLANNER   … still working (18m00s, limit 30m)
+[12:16:30] 🟦 PLANNER   ✔ done in 18m05s ($3.68)
+[12:16:30] 🟪 ANALYZER  ▶ started - checks the plan for blockers
+[12:17:00] 🟪 ANALYZER  … still working (30s, limit 30m)
+[12:17:30] 🟪 ANALYZER  … still working (1m00s, limit 30m)
+[12:18:00] 🟪 ANALYZER  … still working (1m30s, limit 30m)
+[12:18:30] 🟪 ANALYZER  … still working (2m00s, limit 30m)
+[12:19:00] 🟪 ANALYZER  … still working (2m30s, limit 30m)
+[12:19:30] 🟪 ANALYZER  … still working (3m00s, limit 30m)
+[12:20:00] 🟪 ANALYZER  … still working (3m30s, limit 30m)
+[12:20:30] 🟪 ANALYZER  … still working (4m00s, limit 30m)
+[12:20:53] 🟪 ANALYZER  ✔ done in 4m22s ($1.82)
+[12:20:53] 🟥 MANAGER   ⏸ waiting for you: read plan.md, then --continue with --yes/--no
+Who is who:
+  🟦 PLANNER   writes the plan
+  🟪 ANALYZER  checks the plan for blockers
+  🟩 DEVELOPER writes the code
+  ⬜ CHECKS    tests, lint and scope (no AI)
+  🟨 REVIEWER  reviews the change
+  🟧 TESTER    runs the change and tries to break it
+  🟫 ADVISOR   proposes a playbook change
+  🟥 MANAGER   you: approve and merge
+[12:28:59] 🟥 MANAGER   run 20261225-115824AM-acc854 - follow with: tail -f /Users/arog/02-ai/self-improving-agents/pipeline-runs/developer/20261225-115824AM-acc854/progress.log
+[12:28:59] 🟥 MANAGER   ■ run stopped: manager_no_go

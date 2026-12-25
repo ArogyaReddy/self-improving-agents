@@ -1,0 +1,62 @@
+{
+  "run_id": "20261225-115824AM-acc854",
+  "created_at_utc": "2026-12-25T16:58:24.055790+00:00",
+  "status": "STOPPED",
+  "mode": "planned",
+  "target": "repo",
+  "runtime": "claude",
+  "cli_version": "2.1.197 (Claude Code)",
+  "model": "claude-sonnet-5",
+  "playbook_path": "pipeline/skills/developer-playbook/SKILL.md",
+  "playbook_hash": "e0b41525030f455e4319e2605a9ff4c96e5d7dfaee56d171e2777f920397dc13",
+  "base_commit": "9ead8525e1727c482deacbeeec13629e78b6bc37",
+  "tries": 0,
+  "total_cost_usd": 5.497372,
+  "total_credits": 0.0,
+  "input_tokens": 5788726,
+  "output_tokens": 125440,
+  "calls": [
+    {
+      "role": "planner",
+      "session_id": "4e0c584c-6d2c-4e10-810d-14d385cb2785",
+      "resume": false,
+      "cost_usd": 3.677998,
+      "credits": 0.0,
+      "input_tokens": 3489872,
+      "output_tokens": 104182
+    },
+    {
+      "role": "analyzer",
+      "session_id": "f1e26fd0-5730-445b-9502-606ad4b69bd7",
+      "resume": false,
+      "cost_usd": 1.819374,
+      "credits": 0.0,
+      "input_tokens": 2298854,
+      "output_tokens": 21258
+    }
+  ],
+  "findings": [],
+  "modified_existing_tests": [],
+  "branch": null,
+  "stop_reason": "manager_no_go",
+  "goal": "Finish the open items of this pipeline. Source of truth: the Progress tracker and the rest of docs/04-pipeline-plan.md (read it, do not change its design sections). Requirement points:\n1. A spend cap must never stop work: when a session reaches its cap, the run continues automatically (resume the same session), keeps showing the spend, and only stops on a total limit if the Manager set one explicitly. Retry limits still apply.\n2. Learning: every stopped, failed or hand-fixed run proposes a rule without being reported; the Manager still accepts or rejects it.\n3. Visible: one status command, and a notification when a run pauses or ends.\n4. Automatic: an ordinary build or fix request starts the pipeline without /pipeline, in any project where it is installed, with an opt-out.\n5. Plugin: install once, use from any project (docs/05-axon-pipeline-plugin-plan.md).\n6. Copilot: a real run works on Copilot CLI, and from VS Code and VS Code Insiders. Say which steps need a person.\n7. ISS-0038: the story build loop and the flat build loop share one implementation.\nOrder the tasks so that items 7 and 1 come first. Keep each task small enough for one Developer session. Do not put .claude/, .github/ copies, pipeline-checks/, pipeline-runs/ or tools/workspace_checks.py in scope_paths.",
+  "analyzer": {
+    "approved": true,
+    "blockers": [],
+    "notes": [
+      "Verified against the actual tools/pipeline.py: the described duplicate loop regions (tree ~987-1146, flat ~1238-1416) match the real line ranges and structure, and the listed differences (lite-only model/effort selection, story-level vs per-task Reviewer/Tester gating) are accurate.",
+      "Task 1's illustrative `_run_task_attempts(...)` signature (marked 'e.g.') does not list a separate parameter for the Reviewer/Tester's review subject (task-level in flat vs. the broadened `_story_task_plan` in tree); the Developer will need to add one beyond the example signature to keep criteria review-scope unchanged. Not a blocker since the signature is explicitly illustrative and the acceptance criteria (identical call-sequence test, unmodified existing suite) will catch any slip.",
+      "Verified tests/test_project_limits.py, tests/test_scope_checkpoint.py and tests/test_plan_tree.py line-by-line against the listed `expected_test_changes`; each cited assertion/simulated stoppage is exactly as described.",
+      "Verified docs/05-axon-pipeline-plugin-plan.md's section 3/10 content matches Task 9's blocker claims (tools/workspace_checks.py's PYTEST_CMD/RUFF_BIN named as what must change), and that tests/test_axon_pipeline_plugin_plan_doc.py locks content Task 9 does not touch, so the 'byte-for-byte unchanged' criterion is realistic.",
+      "Traced Task 4's auto-rule-proposal trigger against existing FakeRuntimeAdapter-based tests (test_report_miss.py, test_improve.py): since most existing tests configure no `advisor_fn`, the automatic attempt hits `assert res.structured is not None` in `propose_rule`, which Task 4's own try/except swallows, leaving original DONE/STOPPED status, findings and existing assertions intact (no test does strict full-dict equality that new state keys like `rule_auto_checked` would break).",
+      "Minor: resolving ISS-0038 in Task 1 does not update the stale 'Open defects: ISS-0038 (...)' line in docs/04-pipeline-plan.md's Progress tracker header; worth a one-line fix but not a blocker under the plan's own scope rules.",
+      "Confirmed tools/pipeline.py and tools/runtimes.py are outside tools/workspace_checks.py's PROTECTED_STEMS/EDITABLE_TOP restrictions, so every task's scope_paths are legally editable under the requirement's own repo-change constraints."
+    ]
+  },
+  "plan_summary": {
+    "features": 7,
+    "stories": 7,
+    "tasks": 11,
+    "max_task_usd": 20.0
+  }
+}
