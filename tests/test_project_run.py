@@ -182,6 +182,33 @@ class ProjectValidationTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 validate_project_target(repo)
 
+    def test_a_subfolder_of_a_repo_is_refused(self) -> None:  # delivery there lands nothing
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = small_js_repo(tmp)
+            with self.assertRaisesRegex(RuntimeError, "top folder"):
+                validate_project_target(repo / "tests")
+
+
+@needs_host
+@unittest.skipUnless(shutil.which("node"), "needs Node")
+class ProjectFixAttemptTests(unittest.TestCase):
+    def test_the_retry_prompt_names_the_projects_checks_not_pytest(self) -> None:
+        def break_then_fix(work: Path, call: int, resume: bool) -> dict[str, Any]:
+            text = LIB + "// patched\n" if resume else "broken(\n"
+            (work / "lib.js").write_text(text, encoding="utf-8")
+            return {"text": "done"}
+
+        with tempfile.TemporaryDirectory() as tmp:
+            adapter = FakeRuntimeAdapter(developer_fn=break_then_fix, reviewer_outputs=[OK])
+            state = run_pipeline_start(
+                small_js_repo(tmp), adapter, goal="g", lite=True, target="project",
+                runs_root=Path(tmp) / "runs",
+            )
+            self.assertEqual(state["status"], "DONE", state.get("findings"))
+            retry = [c["prompt"] for c in adapter.calls if c["role"] == "developer"][1]
+            self.assertIn("verify commands", retry)
+            self.assertNotIn("pytest", retry)
+
 
 @needs_host
 @unittest.skipUnless(shutil.which("node"), "needs Node")

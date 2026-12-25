@@ -25,6 +25,17 @@ DEFAULT_COPILOT_MODEL = "claude-sonnet-4.5"
 class RuntimeStoppedError(RuntimeError):
     """Raised when a session hits budget, timeout, auth missing, crash, or unreadable output."""
 
+    cost_usd = 0.0  # spent by the session that failed, when the CLI reported it
+
+
+def stopped_error(
+    role: str, envelope: dict[str, Any], detail: str, cls: type | None = None
+) -> RuntimeStoppedError:
+    """The error for a failed session, carrying what that session already cost."""
+    error = (cls or RuntimeStoppedError)(f"agent_error ({role}): {detail}")
+    error.cost_usd = float(envelope.get("total_cost_usd") or 0.0)
+    return error
+
 
 class InfraError(RuntimeStoppedError):
     """The session could not run (login, CLI, provider). Not the agent's failure."""
@@ -108,8 +119,12 @@ def strip_frontmatter(md_text: str) -> str:
     return md_text.strip()
 
 
-def load_canonical_agent_markdown(project_root: Path, role: str) -> str:
-    path = project_root / "pipeline" / "agents" / f"pipeline-{role}.md"
+def load_canonical_agent_markdown(project_root: Path, role: str, external: bool = False) -> str:
+    """`external` picks the role's wording for another repository, where one exists."""
+    agents = project_root / "pipeline" / "agents"
+    path = agents / f"pipeline-{role}.md"
+    if external and (agents / "project" / path.name).is_file():
+        path = agents / "project" / path.name
     if not path.is_file():
         raise FileNotFoundError(f"Missing canonical agent file: {path}")
     return path.read_text(encoding="utf-8")
@@ -117,13 +132,14 @@ def load_canonical_agent_markdown(project_root: Path, role: str) -> str:
 
 class ClaudeAdapter:
     runtime_name = "claude"
+    external_project = False
 
     def __init__(
         self,
         project_root: Path,
         model: str = DEFAULT_CLAUDE_MODEL,
         budget_usd: float = 0.75,
-        timeout_sec: float = 300.0,
+        timeout_sec: float = 900.0,
         claude_bin: str | None = None,
     ) -> None:
         self.project_root = project_root.resolve()
@@ -145,7 +161,7 @@ class ClaudeAdapter:
         return self._cli_version
 
     def build_system_prompt(self, role: str, playbook_text: str | None) -> str:
-        raw_agent = load_canonical_agent_markdown(self.project_root, role)
+        raw_agent = load_canonical_agent_markdown(self.project_root, role, self.external_project)
         body = strip_frontmatter(raw_agent)
         if playbook_text:
             body = f"{body}\n\n## Injected Playbook\n{playbook_text.strip()}"
@@ -271,7 +287,7 @@ class ClaudeAdapter:
             detail = str(envelope.get("result") or envelope.get("subtype"))
             infra = any(marker in detail.lower() for marker in INFRA_MARKERS)
             error = InfraError if infra else RuntimeStoppedError
-            raise error(f"agent_error ({role}): {detail}")
+            raise stopped_error(role, envelope, detail, error)
         if envelope.get("subtype") == "error_max_budget_usd":
             raise RuntimeStoppedError(f"budget_exceeded ({role}): cap ${self.budget_usd:.2f}")
 
@@ -324,13 +340,14 @@ class ClaudeAdapter:
 
 class CopilotAdapter:
     runtime_name = "copilot"
+    external_project = False
 
     def __init__(
         self,
         project_root: Path,
         model: str = DEFAULT_COPILOT_MODEL,
         max_credits: int = 30,
-        timeout_sec: float = 300.0,
+        timeout_sec: float = 900.0,
         copilot_bin: str | None = None,
     ) -> None:
         self.project_root = project_root.resolve()
@@ -370,7 +387,7 @@ class CopilotAdapter:
         agents_dir = copilot_home / "agents"
         agents_dir.mkdir(parents=True, exist_ok=True)
 
-        raw_agent = load_canonical_agent_markdown(self.project_root, role)
+        raw_agent = load_canonical_agent_markdown(self.project_root, role, self.external_project)
         rendered = render_agent_markdown(raw_agent, "copilot")
         if playbook_text:
             rendered = f"{rendered}\n\n## Injected Playbook\n{playbook_text.strip()}\n"

@@ -38,7 +38,9 @@ def _spec(task_plan: dict[str, Any]) -> str:
     return json.dumps({k: v for k, v in task_plan.items() if k != "scope_paths" or v}, indent=2)
 
 
-def developer_prompt(task_plan: dict[str, Any], target: str = "practice") -> str:
+def developer_prompt(
+    task_plan: dict[str, Any], target: str = "practice", notes: list[str] | None = None
+) -> str:
     if target == "repo":
         where = f"{REPO_CONTEXT}\n\n"
     elif target == "project":
@@ -69,6 +71,7 @@ def developer_prompt(task_plan: dict[str, Any], target: str = "practice") -> str
         f"{where}Implement the following approved task specification and plan in the current "
         f"{name} workspace. Stay strictly within scope_paths and {closing} "
         f"before finishing:\n\n{_spec(task_plan)}"
+        + ("\n\nAnalyzer notes to take into account:\n- " + "\n- ".join(notes) if notes else "")
     )
 
 

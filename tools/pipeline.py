@@ -93,6 +93,11 @@ def lite_task(goal: str) -> dict[str, Any]:
     }
 
 
+def default_limits(planned: bool) -> tuple[float, float]:
+    """(session, task) spend caps in USD: planning reads far more than a lite run does."""
+    return (3.0, 10.0) if planned else (0.80, 5.0)
+
+
 def sha256_bytes(content: bytes) -> str:
     return hashlib.sha256(content).hexdigest()
 
@@ -203,9 +208,11 @@ def _finalize_stopped(
     state: dict[str, Any],
     reason: str,
     add_script_finding: bool = False,
+    cost_usd: float = 0.0,
 ) -> dict[str, Any]:
     state["status"] = "STOPPED"
     state["stop_reason"] = reason
+    state["total_cost_usd"] = round(float(state["total_cost_usd"]) + cost_usd, 6)
     if add_script_finding and not state["findings"]:
         state["findings"].append(
             {
@@ -263,6 +270,7 @@ def run_pipeline_start(
 ) -> dict[str, Any]:
     """Start a lite, planned or `--quick` pipeline run."""
     repo_root = repo_root.resolve()
+    adapter.external_project = target == "project"
     if target == "project":
         validate_project_target(repo_root)
     else:
@@ -454,7 +462,7 @@ def run_pipeline_start(
         except RuntimeStoppedError as exc:
             return _finalize_stopped(
                 adapter, repo_root, run_dir, state, str(exc),
-                add_script_finding=_developer_failed(exc),
+                add_script_finding=_developer_failed(exc), cost_usd=exc.cost_usd,
             )
         finally:
             adapter.cleanup_session_transcript(plan_work)
@@ -500,6 +508,7 @@ def run_pipeline_continue(
         raise FileNotFoundError(f"Unknown run_id '{run_id}' (missing {state_file})")
 
     state = json.loads(state_file.read_text(encoding="utf-8"))
+    adapter.external_project = state.get("target") == "project"
     status = state.get("status")
 
     if status == "WAITING_FOR_GO":
@@ -585,11 +594,16 @@ def _execute_build_phase(
                     else {}
                 )
                 if not is_resume:
-                    dev_prompt = developer_prompt(task_plan, target)
+                    notes = state.get("analyzer", {}).get("notes", [])
+                    dev_prompt = developer_prompt(task_plan, target, notes)
                 else:
+                    rerun = (
+                        "this project's verify commands" if target == "project"
+                        else "pytest and ruff"
+                    )
                     dev_prompt = (
                         f"Fix attempt {attempt}/{MAX_FIX_TRIES}. Resolve every reported issue "
-                        "below, stay strictly within scope_paths, and re-run pytest and ruff:\n\n"
+                        f"below, stay strictly within scope_paths, and re-run {rerun}:\n\n"
                         f"{json.dumps(feedback_Issues, indent=2)}"
                     )
 
@@ -724,7 +738,7 @@ def _execute_build_phase(
         except RuntimeStoppedError as exc:
             return _finalize_stopped(
                 adapter, repo_root, run_dir, state, str(exc),
-                add_script_finding=_developer_failed(exc),
+                add_script_finding=_developer_failed(exc), cost_usd=exc.cost_usd,
             )
         finally:
             adapter.cleanup_session_transcript(dev_work)
@@ -783,9 +797,18 @@ def main() -> int:
         action="store_true",
         help="Automatically approve GO checkpoint (for non-interactive rehearsals/tests).",
     )
-    parser.add_argument("--session-budget-usd", type=float, default=0.80)
-    parser.add_argument("--max-task-usd", type=float, default=5.00)
+    parser.add_argument("--session-budget-usd", type=float, default=None)
+    parser.add_argument("--max-task-usd", type=float, default=None)
+    parser.add_argument("--session-timeout-sec", type=float, default=900.0)
     args = parser.parse_args()
+
+    session_usd, task_usd = default_limits(
+        planned=bool(args.full or args.quick or args.task or args.continue_run_id)
+    )
+    if args.session_budget_usd is None:
+        args.session_budget_usd = session_usd
+    if args.max_task_usd is None:
+        args.max_task_usd = task_usd
 
     project_root = args.project.resolve() if args.project else None
     if project_root is not None:
@@ -805,6 +828,7 @@ def main() -> int:
             args.model or saved["model"],
             args.session_budget_usd,
         )
+        adapter.timeout_sec = args.session_timeout_sec
         result = run_pipeline_continue(
             repo_root=repo_root,
             adapter=adapter,
@@ -815,6 +839,7 @@ def main() -> int:
         )
     else:
         adapter = build_adapter(args.runtime, args.model, args.session_budget_usd)
+        adapter.timeout_sec = args.session_timeout_sec
         result = run_pipeline_start(
             repo_root=repo_root,
             adapter=adapter,

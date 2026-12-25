@@ -21,13 +21,16 @@ def validate_project_target(project_root: Path) -> None:
     if not project_root.is_dir():
         raise RuntimeError(f"--project {project_root} is not an existing directory")
     res = subprocess.run(
-        ["git", "rev-parse", "--is-inside-work-tree"],
+        ["git", "rev-parse", "--show-toplevel"],
         cwd=project_root,
         capture_output=True,
         text=True,
         check=False,
     )
-    if res.returncode != 0 or res.stdout.strip() != "true":
+    if res.returncode != 0:
         raise RuntimeError(f"--project {project_root} is not a git repository")
+    top = Path(res.stdout.strip())
+    if not project_root.samefile(top):  # a diff made below the top lands nothing on the branch
+        raise RuntimeError(f"--project must be the top folder of its git repository: {top}")
     ensure_clean(project_root, "project")
     load_project_config(project_root)
