@@ -45,10 +45,10 @@ Relay the script's summary, artifact paths under `pipeline-runs/developer/<run-i
 
 ## Show which agent is working
 
-The script prints a legend, then a line with a coloured badge when each agent starts, every 30 seconds while it works, and when it ends. To show this in chat, run the command in the background with `> <log> 2>&1`, then follow the log with the Monitor tool, leaving the heartbeats out:
+The script prints a legend, then a line with a coloured badge when each agent starts, every 30 seconds while it works, and when it ends. To show this in chat, run the command in the background with `> <output-file> 2>&1`, then watch that file with the Monitor tool (timeout 1800000 ms):
 
 ```bash
-tail -n +1 -F <log> | grep --line-buffered -E "▶|✔|✖|⏸|■|verdict"
+python3 tools/follow.py <output-file>
 ```
 
-Repeat each new line to the user as it arrives. In a terminal the user can instead run the command directly, or `tail -f pipeline-runs/developer/<run-id>/progress.log`.
+It leaves the heartbeats out and exits by itself when the run finishes, crashes or goes silent. Never watch with `tail -f`: it does not exit. If the Monitor expires while the run is still going, start the same command again. Repeat each new line to the user as it arrives. In a terminal the user can run the pipeline command directly.
