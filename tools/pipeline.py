@@ -546,6 +546,27 @@ def run_pipeline_continue(
             progress.say("manager", f"interrupted: --continue {run_id} --yes restarts the build")
             raise
 
+    if status == "WAITING_FOR_SCOPE":
+        if not decision_yes:
+            return _finalize_stopped(adapter, repo_root, run_dir, state, "manager_refused_scope")
+        task_plan = validate_task_plan(
+            json.loads((run_dir / "task.json").read_text(encoding="utf-8"))
+        )
+        task_plan["scope_paths"] += state.pop("out_of_scope")
+        (run_dir / "task.json").write_text(
+            json.dumps(task_plan, indent=2) + "\n", encoding="utf-8"
+        )
+        return _execute_build_phase(
+            repo_root=repo_root,
+            run_dir=run_dir,
+            state=state,
+            task_plan=task_plan,
+            adapter=adapter,
+            playbook_text=(repo_root / state["playbook_path"]).read_text(encoding="utf-8"),
+            max_task_usd=max_task_usd,
+            resume_diff=(run_dir / "diff.patch").read_bytes().decode("utf-8", "surrogateescape"),
+        )
+
     if status in {"WAITING_FOR_LOCK", "WAITING_FOR_APPROVAL"}:
         from tools.improve import resume_improvement_checkpoint
 
@@ -568,7 +589,9 @@ def _execute_build_phase(
     adapter: Any,
     playbook_text: str | None,
     max_task_usd: float,
+    resume_diff: str | None = None,
 ) -> dict[str, Any]:
+    """`resume_diff` is saved work to check first, without a new Developer session."""
     state["status"] = "RUNNING"
     save_run_state(run_dir, state)
 
@@ -593,11 +616,15 @@ def _execute_build_phase(
 
         feedback_Issues: list[dict[str, str]] = []
         last_diff = ""
+        if resume_diff:
+            shutil.rmtree(dev_work)
+            materialize_throwaway_copy(base_practice, resume_diff, dev_work)
+        session_started = False
 
         try:
             for attempt in range(1, MAX_FIX_TRIES + 1):
                 state["tries"] = attempt
-                is_resume = attempt > 1
+                is_resume = session_started
                 cheap = (
                     {"model": LITE_DEVELOPER_MODEL, "effort": LITE_EFFORT}
                     if lite and not is_resume and adapter.runtime_name != "copilot"
@@ -606,6 +633,11 @@ def _execute_build_phase(
                 if not is_resume:
                     notes = state.get("analyzer", {}).get("notes", [])
                     dev_prompt = developer_prompt(task_plan, target, notes)
+                    if feedback_Issues:
+                        dev_prompt += (
+                            "\n\nThe work is already in the workspace. Resolve these:\n"
+                            f"{json.dumps(feedback_Issues, indent=2)}"
+                        )
                 else:
                     rerun = (
                         "this project's verify commands" if target == "project"
@@ -617,18 +649,20 @@ def _execute_build_phase(
                         f"{json.dumps(feedback_Issues, indent=2)}"
                     )
 
-                d_res = run_agent(
-                adapter,
-                    role="developer",
-                    prompt=dev_prompt,
-                    work_dir=dev_work,
-                    session_meta_dir=meta_dir / "developer",
-                    session_id=dev_sid,
-                    resume=is_resume,
-                    playbook_text=playbook_text,
-                    **cheap,
-                )
-                _record_call(run_dir, state, d_res, max_task_usd)
+                if attempt > 1 or not resume_diff:
+                    d_res = run_agent(
+                    adapter,
+                        role="developer",
+                        prompt=dev_prompt,
+                        work_dir=dev_work,
+                        session_meta_dir=meta_dir / "developer",
+                        session_id=dev_sid,
+                        resume=is_resume,
+                        playbook_text=playbook_text,
+                        **cheap,
+                    )
+                    _record_call(run_dir, state, d_res, max_task_usd)
+                    session_started = True
 
                 # 1. Zero-token script checks (tests, base tests, ruff, scope)
                 with progress.stage("checks") as notes:
@@ -644,6 +678,13 @@ def _execute_build_phase(
                 last_diff = check.diff_text
                 state["modified_existing_tests"] = check.modified_existing_tests
                 (run_dir / "diff.patch").write_bytes(last_diff.encode("utf-8", "surrogateescape"))
+
+                outside = [p for p in check.changed_paths if p not in task_plan["scope_paths"]]
+                if not lite and outside and check.issues[0]["message"].startswith("Out-of-scope"):
+                    state.update(status="WAITING_FOR_SCOPE", out_of_scope=outside)
+                    save_run_state(run_dir, state)
+                    progress.say("manager", f"⏸ waiting for you: the plan did not list {outside}")
+                    return state
 
                 if not check.passed:
                     for iss in check.issues:
@@ -896,6 +937,10 @@ def main() -> int:
         print(f"Plan:    {run_dir / 'plan.md'}")
         print(f"Task:    {run_dir / 'task.json'}")
         again = f" --project {shlex.quote(str(project_root))}" if project_root else ""
+        print(f"Next:    python3 tools/pipeline.py --continue {run_id}{again} --yes   (or --no)")
+    elif result["status"] == "WAITING_FOR_SCOPE":
+        again = f" --project {shlex.quote(str(project_root))}" if project_root else ""
+        print(f"Reason:  the change needs files the plan did not list: {result['out_of_scope']}")
         print(f"Next:    python3 tools/pipeline.py --continue {run_id}{again} --yes   (or --no)")
     elif result["status"] == "DONE":
         print(f"Branch:  {result['branch']} (ready for `git merge {result['branch']}`)")
