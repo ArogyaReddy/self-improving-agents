@@ -293,7 +293,9 @@ def install_copilot_kit(target_project: Path, source_root: Path = REPO_ROOT) -> 
     # Python writes caches here on the first run; a dirty project would stop the next one.
     ignore_file = lib_dir.parent / ".gitignore"
     _ensure_no_escaping_symlink(target_project, ignore_file)
-    ignore_file.write_text("__pycache__/\n", encoding="utf-8")
+    ignore_file.write_text(
+        "__pycache__/\nlib/pipeline-rejected-changes/\n", encoding="utf-8"
+    )
     shutil.copytree(
         source_root / "tools", lib_dir / "tools", ignore=_ignore_pycache, dirs_exist_ok=True
     )

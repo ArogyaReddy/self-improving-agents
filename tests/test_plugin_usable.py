@@ -45,6 +45,9 @@ class PluginUsableTests(unittest.TestCase):
             cache = Path(tmp) / ".github" / "pipeline-kit" / "lib" / "tools" / "__pycache__"
             cache.mkdir()
             (cache / "pipeline.cpython-312.pyc").write_bytes(b"x")
+            rejected = cache.parents[1] / "pipeline-rejected-changes"
+            rejected.mkdir()
+            (rejected / "rules.md").write_text("rejected", encoding="utf-8")
             status = subprocess.run(
                 [*git, "status", "--porcelain"], capture_output=True, text=True, check=True
             )

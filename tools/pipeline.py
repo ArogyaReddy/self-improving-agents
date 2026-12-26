@@ -1565,6 +1565,9 @@ def _notify_desktop(run_id: str, status: str) -> None:
         pass
 
 
+COPILOT_TOKEN_FILE = Path.home() / ".copilot-pipeline-token"
+
+
 def _require_copilot_ready() -> None:
     """Exit 1 with a clear reason if `--runtime copilot` cannot possibly work."""
     if shutil.which("copilot") is None:
@@ -1574,10 +1577,14 @@ def _require_copilot_ready() -> None:
             file=sys.stderr,
         )
         sys.exit(1)
+    if not os.environ.get("COPILOT_GITHUB_TOKEN", "").strip() and COPILOT_TOKEN_FILE.is_file():
+        # Saved once so that no shell or editor has to export it.
+        os.environ["COPILOT_GITHUB_TOKEN"] = COPILOT_TOKEN_FILE.read_text("utf-8").strip()
     if not os.environ.get("COPILOT_GITHUB_TOKEN", "").strip():
         print(
             "COPILOT_GITHUB_TOKEN is not set. Export a GitHub token with Copilot "
-            "access (COPILOT_GITHUB_TOKEN=<token>) and try again.",
+            "access (COPILOT_GITHUB_TOKEN=<token>, or save it in "
+            f"{COPILOT_TOKEN_FILE}) and try again.",
             file=sys.stderr,
         )
         sys.exit(1)
