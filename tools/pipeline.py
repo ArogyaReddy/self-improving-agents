@@ -219,6 +219,7 @@ def _story_task_plan(
     story: dict[str, Any],
     cumulative_scope: list[str],
     broaden_to_whole_plan: bool,
+    expected_changes: list[dict[str, str]],
 ) -> dict[str, Any]:
     """A synthetic task_plan for the story-level Reviewer/Tester pass."""
     if broaden_to_whole_plan:
@@ -233,9 +234,7 @@ def _story_task_plan(
         "acceptance_criteria": acceptance_criteria,
         "ui_check_required": any(t.get("ui_check_required") for t in story["tasks"]),
         "scope_paths": cumulative_scope,
-        "expected_test_changes": [
-            etc for t in story["tasks"] for etc in t.get("expected_test_changes", [])
-        ],
+        "expected_test_changes": expected_changes,
         "assumptions": [],
         "plan_steps": [p for t in story["tasks"] for p in t.get("plan_steps", [])],
     }
@@ -972,6 +971,12 @@ def _execute_tree_build_phase(
                 feature = plan_tree["features"][entry["feature_index"]]
                 story = feature["stories"][entry["story_index"]]
                 cumulative_scope_this_task = cumulative_scope + task["scope_paths"]
+                # The diff is cumulative, so a test change approved earlier stays approved.
+                expected_changes = [
+                    change
+                    for done in flat[: idx + 1]
+                    for change in done["task"].get("expected_test_changes", [])
+                ]
                 is_last_of_story = _is_last_task_of_story(flat, idx)
                 is_last_story_overall = idx == len(flat) - 1
 
@@ -1025,7 +1030,7 @@ def _execute_tree_build_phase(
                             temp_repo=dev_work,
                             base_practice_dir=base_practice,
                             scope_paths=cumulative_scope_this_task,
-                            expected_test_changes=task.get("expected_test_changes", []),
+                            expected_test_changes=expected_changes,
                             target=target,
                             deps_dir=repo_root if target == "project" else None,
                         )
@@ -1065,7 +1070,8 @@ def _execute_tree_build_phase(
 
                     # Last task of its story: one Reviewer, then one Tester, on the whole diff.
                     story_plan = _story_task_plan(
-                        plan_tree, story, cumulative_scope_this_task, is_last_story_overall
+                        plan_tree, story, cumulative_scope_this_task,
+                        is_last_story_overall, expected_changes,
                     )
                     rev_work = tmp_root / f"rev_work_{task['order']}_{attempt}"
                     materialize_throwaway_copy(base_practice, last_diff, rev_work)
