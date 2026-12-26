@@ -34,12 +34,16 @@ The diagram shows the default **lite** run. Each agent is a separate, sandboxed 
 | Run | What happens | Use it for |
 |---|---|---|
 | `--goal "..."` (lite, default) | Developer on a cheap model, script checks, Reviewer, Tester. No plan, no approval | Small, clear changes |
-| `--full --goal "..."` | Planner and Analyzer first, then **your GO**, then Developer, Reviewer, Tester | Unclear or risky changes |
+| `--full --goal "..."` | Planner splits the goal into features, stories and tasks, Analyzer checks it, then **your GO**. Each task is built and checked; each finished story is reviewed and tested | Features, unclear or risky changes |
 | `--quick --task file.json` | Your own task file, no planning | Exact acceptance criteria |
 
-Add `--target repo` to change the pipeline's own code instead of the practice app, or `--project <path>` to run against another git repository instead.
+Add `--target repo` to change the pipeline's own code instead of the practice app, or `--project <path>` to run against another git repository instead. The Developer's cheap model applies to Claude Code; Copilot uses `auto`.
+
+To use it from other projects without this repository's commands, install the plugin (Claude Code) or the kit (Copilot): see the [guide](docs/07-setup-and-usage-guide.md). With the plugin installed, a hook points ordinary build requests at the pipeline; `.pipeline-no-autostart` switches that off.
 
 ## How improvement works
+
+**From a troubled run:** when a run stops, records an issue, or needs a file added to its plan, the Advisor proposes one rule by itself and the run waits for your `--yes` or `--no`.
 
 **From a miss:** `python3 tools/pipeline.py --report-miss <run-id> --kind <issue kind> --goal "<what was missed>"` asks the Advisor for one rule. You accept it with `--continue <run-id> --yes` (written to `pipeline/rules/`, commit it) or refuse it with `--no`.
 
@@ -60,17 +64,17 @@ Only `--full` and `--quick` runs count toward the trigger, because lite runs sta
 
 | Role | Does | Runs |
 |---|---|---|
-| **Planner** | Writes the plan and acceptance criteria; drafts benchmark tests | `--full` |
+| **Planner** | Writes the plan (features, stories, tasks) and acceptance criteria; drafts benchmark tests | `--full` |
 | **Analyzer** | Finds blockers in the plan | `--full` |
-| **Developer** | Writes the code, following [its playbook](pipeline/skills/developer-playbook/SKILL.md) | Every run |
+| **Developer** | Writes the code, one task at a time, following [its playbook](pipeline/skills/developer-playbook/SKILL.md) | Every run |
 | **Reviewer** *(locked, read-only)* | Checks the change; grades blind in replay | Every run |
 | **Tester** | Uses the running app like a real user | Every run, after the Reviewer passes |
-| **Advisor** | Proposes one playbook change | When the trigger fires |
-| **You** | Give GO, merge branches, lock benchmark cases, approve playbook changes | |
+| **Advisor** | Proposes one rule or one playbook change | After a troubled run, a reported miss, or when the trigger fires |
+| **You** | Give GO, merge branches, lock benchmark cases, approve rules and playbook changes | |
 
 ## Setup
 
-macOS only: the isolation uses `sandbox-exec`.
+macOS only: the isolation uses `sandbox-exec`. The [setup and usage guide](docs/07-setup-and-usage-guide.md) has the full steps, including a new laptop, the plugin and Copilot.
 
 You need [Claude Code](https://claude.com/claude-code) (signed in), `git`, [`uv`](https://docs.astral.sh/uv/), Node.js and Google Chrome. Copilot CLI is optional.
 
@@ -114,7 +118,7 @@ To see the practice app: `cd practice-repo && $PY -m mini_roll.server`, then ope
 | `practice-repo/` | **Mini-ROLL**, a small payroll chat app the agents work on. All data is synthetic |
 | `pipeline-checks/developer/` | Locked benchmark: 14 training tasks, 6 hidden hold-out tasks, 10 grader calibration examples |
 | `pipeline-runs/developer/` | One record per run |
-| `pipeline-rejected-changes/` | Playbook changes that were turned down |
+| `pipeline-rejected-changes/` | Rules and playbook changes that were turned down |
 | `docs/` | Research, design and review history |
 | `.claude/`, `.github/` | Copies of `pipeline/` for Claude Code and Copilot, plus settings |
 
@@ -150,6 +154,7 @@ $PY tools/replay.py --prove-isolation                      # agents cannot read 
 $PY tools/replay.py --runtime claude --calibrate           # grader agrees with labels
 $PY tools/replay.py --runtime claude --compare <candidate SKILL.md> --runs 3
 $PY tools/improve.py --status                              # trigger counter
+$PY tools/pipeline.py --status                             # every run, its status and cost
 $PY tools/sync_runtimes.py --check                         # .claude/ and .github/ match pipeline/
 ~/.axon/envs/self-improving-agents/bin/ruff check tools tests practice-repo
 node tools/md2html.mjs docs/*.md                           # rebuild HTML docs

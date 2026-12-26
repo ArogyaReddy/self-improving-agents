@@ -23,7 +23,7 @@ nav.toc{background:#f6f8fa;border:1px solid #d0d7de;border-radius:6px;padding:.6
 </tr>
 <tr>
 <td><a href="https://claude.com/claude-code">Claude Code</a>, signed in</td>
-<td>Runs the agents</td>
+<td>Runs the agents. To use only Copilot, install Copilot CLI instead (section 7)</td>
 </tr>
 <tr>
 <td><code>git</code></td>
@@ -71,7 +71,7 @@ $PY tools/replay.py --validate-checks
 <p>Then one small real run on the built-in practice app (it cost about $0.10 to $0.20 when measured):</p>
 <pre><code class="language-bash">python3 tools/pipeline.py --goal &quot;Add &#39;bereavement leave&#39; as a knowledge topic&quot;
 </code></pre>
-<p><code>Status: DONE</code> and a <code>task/&lt;run-id&gt;</code> branch mean the setup works.</p>
+<p>A <code>task/&lt;run-id&gt;</code> branch means the setup works. The status is <code>DONE</code>, or <code>WAITING_FOR_APPROVAL</code> if the run needed a fix and the Advisor proposed a rule (see <a href="#rules-it-learns">Rules it learns</a>).</p>
 <h2 id="5-use-it-from-any-project-plugin">5. Use it from any project (plugin)</h2>
 <p>Build the plugin once:</p>
 <pre><code class="language-bash">python3 tools/build_plugin.py ~/axon-pipeline-plugin
@@ -80,7 +80,7 @@ $PY tools/replay.py --validate-checks
 <pre><code>/plugin marketplace add ~/axon-pipeline-plugin
 /plugin install axon-pipeline@axon-pipeline-marketplace
 </code></pre>
-<p>Restart Claude Code. After updating this repository, rebuild and reinstall.</p>
+<p>Restart Claude Code. After updating this repository, rebuild and reinstall (read <a href="#rules-it-learns">Rules it learns</a> first). To remove it: <code>/plugin uninstall axon-pipeline@axon-pipeline-marketplace</code>.</p>
 <h3>Prepare each project once</h3>
 <p>The project must be a git repository with at least one commit, and you run from its top folder. Add <code>.axon/config.json</code> with the commands that prove your code works, and commit it:</p>
 <pre><code class="language-json">{ &quot;verify&quot;: { &quot;commands&quot;: [&quot;npm run lint&quot;, &quot;npm test&quot;] } }
@@ -173,6 +173,12 @@ $PY tools/replay.py --validate-checks
 <td>A story run can resume with <code>--continue &lt;run-id&gt; --yes</code></td>
 </tr>
 </tbody></table>
+<h3>Rules it learns</h3>
+<p>After a run that stopped, recorded an issue or needed a file added to its plan, the Advisor proposes one rule. The run waits with <code>WAITING_FOR_APPROVAL</code>. Read the rule, then <code>--continue &lt;run-id&gt; --yes</code> or <code>--no</code> (add <code>--project</code> for another project).</p>
+<ul>
+<li>Run from this repository, an approved rule goes to <code>pipeline/rules/&lt;role&gt;.md</code>. Commit it.</li>
+<li>Run from the plugin or the Copilot kit, the rule is stored in that installed copy, and <strong>rebuilding it loses the rule</strong>. To keep a rule, copy the line into <code>pipeline/rules/&lt;role&gt;.md</code> here, commit, and rebuild.</li>
+</ul>
 <h3>Where the records are</h3>
 <ul>
 <li>This repository: <code>pipeline-runs/developer/&lt;run-id&gt;/</code></li>
@@ -183,6 +189,7 @@ $PY tools/replay.py --validate-checks
 <ul>
 <li>A session that reaches its spend cap continues by itself. There is <strong>no total limit unless you set</strong> <code>--max-task-usd</code>.</li>
 <li>Measured: a small run costs cents and takes about a minute. A 12-task feature cost about $50 and took several hours.</li>
+<li>Copilot spends AI credits, not dollars. It shows <code>$0.00</code>, and <code>--max-task-usd</code> does not limit it.</li>
 <li>A Claude account usage limit stops a run. Resume it after the reset with <code>--continue &lt;run-id&gt; --yes</code>.</li>
 </ul>
 <h2 id="7-copilot">7. Copilot</h2>

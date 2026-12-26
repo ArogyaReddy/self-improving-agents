@@ -7,7 +7,7 @@ For setting up this pipeline on a new laptop and using it day to day.
 | Need | Why |
 |---|---|
 | **macOS** | The agent sandbox uses `sandbox-exec`. It does not run on Windows or Linux |
-| [Claude Code](https://claude.com/claude-code), signed in | Runs the agents |
+| [Claude Code](https://claude.com/claude-code), signed in | Runs the agents. To use only Copilot, install Copilot CLI instead (section 7) |
 | `git` | Every run works from a commit and delivers a branch |
 | [`uv`](https://docs.astral.sh/uv/) | Creates the Python 3.12 environment |
 | Node.js | Builds the HTML docs and drives browser tests |
@@ -63,7 +63,7 @@ Then one small real run on the built-in practice app (it cost about $0.10 to $0.
 python3 tools/pipeline.py --goal "Add 'bereavement leave' as a knowledge topic"
 ```
 
-`Status: DONE` and a `task/<run-id>` branch mean the setup works.
+A `task/<run-id>` branch means the setup works. The status is `DONE`, or `WAITING_FOR_APPROVAL` if the run needed a fix and the Advisor proposed a rule (see [Rules it learns](#rules-it-learns)).
 
 ## 5. Use it from any project (plugin)
 
@@ -80,7 +80,7 @@ In Claude Code:
 /plugin install axon-pipeline@axon-pipeline-marketplace
 ```
 
-Restart Claude Code. After updating this repository, rebuild and reinstall.
+Restart Claude Code. After updating this repository, rebuild and reinstall (read [Rules it learns](#rules-it-learns) first). To remove it: `/plugin uninstall axon-pipeline@axon-pipeline-marketplace`.
 
 ### Prepare each project once
 
@@ -138,6 +138,13 @@ You get a macOS notification when a run pauses or ends.
 | `DONE` | Branch ready | `git diff HEAD..task/<run-id>`, then `git merge` |
 | `STOPPED` | It could not finish; the reason is shown | A story run can resume with `--continue <run-id> --yes` |
 
+### Rules it learns
+
+After a run that stopped, recorded an issue or needed a file added to its plan, the Advisor proposes one rule. The run waits with `WAITING_FOR_APPROVAL`. Read the rule, then `--continue <run-id> --yes` or `--no` (add `--project` for another project).
+
+- Run from this repository, an approved rule goes to `pipeline/rules/<role>.md`. Commit it.
+- Run from the plugin or the Copilot kit, the rule is stored in that installed copy, and **rebuilding it loses the rule**. To keep a rule, copy the line into `pipeline/rules/<role>.md` here, commit, and rebuild.
+
 ### Where the records are
 
 - This repository: `pipeline-runs/developer/<run-id>/`
@@ -149,6 +156,7 @@ Each has `plan.md`, `progress.log`, `diff.patch`, `findings.json` and `state.jso
 
 - A session that reaches its spend cap continues by itself. There is **no total limit unless you set** `--max-task-usd`.
 - Measured: a small run costs cents and takes about a minute. A 12-task feature cost about $50 and took several hours.
+- Copilot spends AI credits, not dollars. It shows `$0.00`, and `--max-task-usd` does not limit it.
 - A Claude account usage limit stops a run. Resume it after the reset with `--continue <run-id> --yes`.
 
 ## 7. Copilot
