@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from tools.egress_proxy import CLAUDE_HOSTS, COPILOT_HOSTS, EgressProxy
+from tools.rules_home import rule_files
 from tools.sandbox_profile import build_sbpl_profile, claude_project_slug, run_sandboxed
 from tools.schemas import SchemaValidationError, extract_json_object
 from tools.sync_runtimes import render_agent_markdown
@@ -160,9 +161,10 @@ def load_canonical_agent_markdown(project_root: Path, role: str, external: bool 
 
 
 def load_role_rules(project_root: Path, role: str) -> str:
-    """Rules approved by the Manager for this role (`pipeline/rules/<role>.md`), if any."""
-    path = project_root / "pipeline" / "rules" / f"{role}.md"
-    return path.read_text(encoding="utf-8").strip() if path.is_file() else ""
+    """Rules approved by the Manager for this role, if any (see `tools/rules_home.py`)."""
+    found = [p.read_text(encoding="utf-8").strip() for p in rule_files(project_root, role)
+             if p.is_file()]
+    return "\n".join(text for text in found if text)
 
 
 class ClaudeAdapter:
@@ -396,7 +398,7 @@ class CopilotAdapter:
         self.copilot_bin = (
             copilot_bin
             or shutil.which("copilot")
-            or "/Users/arog/.nvm/versions/node/v24.14.1/bin/copilot"
+            or "copilot"
         )
         self._cli_version: str | None = None
 

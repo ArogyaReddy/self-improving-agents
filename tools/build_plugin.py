@@ -22,11 +22,13 @@ import re
 import shutil
 import stat
 import sys
+import tempfile
 from pathlib import Path
 
 if __package__ in {None, ""}:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from tools.rules_home import INSTALLED_MARKER
 from tools.sync_runtimes import render_agent_markdown  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -57,6 +59,7 @@ REQUIRED_TOOL_MODULES = (
     "__init__.py",
     "interpreter.py",
     "progress.py",
+    "rules_home.py",
     "learn.py",
     "project_config.py",
     "project_run.py",
@@ -223,6 +226,7 @@ def build(dest: Path) -> None:
     shutil.copytree(
         REPO_ROOT / "pipeline", lib_dir / "pipeline", ignore=_ignore_pycache, dirs_exist_ok=True
     )
+    (lib_dir / INSTALLED_MARKER).write_text("", encoding="utf-8")
 
     _write_json(
         plugin_dir / ".claude-plugin" / "plugin.json",
@@ -302,6 +306,70 @@ def install_copilot_kit(target_project: Path, source_root: Path = REPO_ROOT) -> 
     shutil.copytree(
         source_root / "pipeline", lib_dir / "pipeline", ignore=_ignore_pycache, dirs_exist_ok=True
     )
+    (lib_dir / INSTALLED_MARKER).write_text("", encoding="utf-8")
+
+
+_AXON_AUTOSTART = """## Automatic start (off unless switched on)
+
+Axon already steers ordinary requests, so this plugin starts only when asked
+(`/axon-pipeline:pipeline <what you want>`). A project switches automatic start on with an empty
+`.pipeline-autostart` file at its top folder, or `PIPELINE_AUTOSTART=1`; `0` switches it off.
+
+"""
+
+
+def export_to_axon(axon_root: Path) -> Path:
+    """Write the plugin into the Axon framework's `plugins/axon-pipeline/`, and nothing else.
+
+    Axon's marketplace file and settings are hand-maintained there. The copy follows Axon's
+    rules: no version, no em dash, one skill, and automatic start off.
+    """
+    axon_root = Path(axon_root).resolve()
+    market = axon_root / ".claude-plugin" / "marketplace.json"
+    if not market.is_file() or json.loads(market.read_text("utf-8")).get("name") != "axon":
+        raise BuildError(f"Not the Axon framework (no 'axon' marketplace): {axon_root}")
+    target = axon_root / "plugins" / PLUGIN_NAME
+    _ensure_no_escaping_symlink(axon_root, target)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        stage = Path(tmp).resolve() / "out"
+        build(stage)
+        plugin = stage / "plugins" / PLUGIN_NAME
+        shutil.rmtree(plugin / "agents")
+        for skill in (plugin / "skills").iterdir():
+            if skill.name != "pipeline":
+                shutil.rmtree(skill)
+
+        skill_file = plugin / "skills" / "pipeline" / "SKILL.md"
+        text = skill_file.read_text("utf-8")
+        start = text.index("## Also triggered by the autostart hook")
+        text = text[:start] + _AXON_AUTOSTART + text[text.index("## How to invoke"):]
+        text = text.replace("python3 ", "PYTHONDONTWRITEBYTECODE=1 python3 ")
+        skill_file.write_text(text, encoding="utf-8")
+
+        hooks_file = plugin / "hooks" / "hooks.json"
+        hooks = json.loads(hooks_file.read_text("utf-8"))
+        entry = hooks["hooks"]["UserPromptSubmit"][0]["hooks"][0]
+        entry["command"] = f"PIPELINE_AUTOSTART_DEFAULT=off {entry['command']}"
+        _write_json(hooks_file, hooks)
+
+        _write_json(
+            plugin / ".claude-plugin" / "plugin.json",
+            {"name": PLUGIN_NAME, "description": PLUGIN_DESCRIPTION, "author": {"name": "arog"}},
+        )
+        (plugin / "lib" / ".gitignore").write_text("__pycache__/\n", encoding="utf-8")
+        for path in plugin.rglob("*"):
+            if path.is_file():
+                content = path.read_bytes()
+                if "\u2014".encode() in content:
+                    path.write_bytes(content.replace("\u2014".encode(), b"-"))
+
+        # The folder is generated, so replace it whole: a file removed here must not linger.
+        if target.exists():
+            shutil.rmtree(target)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copytree(plugin, target)
+    return target
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -326,7 +394,21 @@ def main(argv: list[str] | None = None) -> int:
         type=Path,
         help="Target project directory to install the Copilot kit into (--runtime copilot).",
     )
+    parser.add_argument(
+        "--into-axon",
+        type=Path,
+        help="Refresh the axon-pipeline plugin inside the Axon framework at this folder.",
+    )
     args = parser.parse_args(argv)
+
+    if args.into_axon is not None:
+        try:
+            written = export_to_axon(args.into_axon)
+        except BuildError as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            return 1
+        print(f"Wrote {written}")
+        return 0
 
     if args.runtime == "copilot":
         if args.target_project is None:

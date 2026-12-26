@@ -25,9 +25,15 @@ cwd = data.get("cwd")
 if not isinstance(cwd, str) or not cwd.strip():
     sys.exit(0)
 
-opted_out = os.path.isfile(os.path.join(cwd, ".pipeline-no-autostart"))
-if not opted_out:
-    opted_out = os.environ.get("PIPELINE_AUTOSTART", "").strip().lower() in ("0", "false")
+setting = os.environ.get("PIPELINE_AUTOSTART", "").strip().lower()
+opted_out = setting in ("0", "false") or os.path.isfile(
+    os.path.join(cwd, ".pipeline-no-autostart")
+)
+# Where the hook ships switched off, a project (or the environment) has to switch it on.
+if not opted_out and os.environ.get("PIPELINE_AUTOSTART_DEFAULT") == "off":
+    opted_out = setting not in ("1", "true") and not os.path.isfile(
+        os.path.join(cwd, ".pipeline-autostart")
+    )
 
 if opted_out:
     sys.exit(0)

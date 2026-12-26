@@ -33,6 +33,7 @@ from tools.progress import run_agent
 from tools.project_run import project_runs_root, validate_project_target
 from tools.prompts import developer_prompt, planner_prompt, reviewer_prompt, tester_prompt
 from tools.review_doc import update_review_doc
+from tools.rules_home import is_installed_copy
 from tools.runtimes import (
     DEFAULT_CLAUDE_MODEL,
     DEFAULT_COPILOT_MODEL,
@@ -979,12 +980,9 @@ def _resume_rule_checkpoint(
     pipeline_root = Path(state.pop("rule_pipeline_root"))
     state["status"] = state.pop("rule_previous_status")
     if decision_yes:
-        approve_rule(pipeline_root, proposal["role"], proposal["rule"])
-        progress.say(
-            "manager",
-            "rule added: commit pipeline/rules/"
-            f"{proposal['role']}.md to keep it",
-        )
+        saved = approve_rule(pipeline_root, proposal["role"], proposal["rule"])
+        hint = "" if is_installed_copy(pipeline_root) else " (commit it to keep it)"
+        progress.say("manager", f"rule added to {saved}{hint}")
     else:
         reject_rule(pipeline_root, proposal["role"], proposal["rule"])
         progress.say("manager", "rule rejected and logged, nothing written to pipeline/rules/")

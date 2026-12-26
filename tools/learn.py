@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from tools.progress import run_agent
+from tools.rules_home import approved_path, rejected_path
 from tools.schemas import RULE_PROPOSAL_SCHEMA, validate_role_rule, validate_rule_proposal
 
 REJECTED_RULES_LOG = "pipeline-rejected-changes/rules.md"
@@ -21,7 +22,7 @@ REJECTED_RULES_HEADER = (
 
 
 def _rejected_rules_path(repo_root: Path) -> Path:
-    path = repo_root / REJECTED_RULES_LOG
+    path = rejected_path(repo_root, REJECTED_RULES_LOG)
     if not path.is_file():
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(REJECTED_RULES_HEADER, encoding="utf-8")
@@ -72,7 +73,7 @@ def propose_rule(
 def approve_rule(repo_root: Path, role: str, rule: str) -> Path:
     """Append `rule` to `pipeline/rules/<role>.md`, once."""
     validate_role_rule(role, rule)
-    path = repo_root / "pipeline" / "rules" / f"{role}.md"
+    path = approved_path(repo_root, role)
     existing = path.read_text(encoding="utf-8") if path.is_file() else ""
     if rule in existing.splitlines():
         return path

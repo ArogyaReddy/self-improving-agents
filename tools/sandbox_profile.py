@@ -112,7 +112,7 @@ def build_sbpl_profile(
         home,
         proj,
         Path("/private/tmp"),
-        Path("/Users/Shared"),
+        Path("/Users", "Shared"),
         *(p.resolve() for p in extra_deny_paths),
     ]
     # What the CLIs need to start, authenticate (Keychain) and drive a browser.
@@ -170,7 +170,7 @@ def build_check_profile(
         Path.home().resolve(),
         project_root.resolve(),
         Path("/private/tmp"),
-        Path("/Users/Shared"),
+        Path("/Users", "Shared"),
     ]
     allow_read = [*python_read_paths(python_bin), ENV_ROOT, *read_dirs]
     roots = [_fixed_folder(p) for p in (work_root, *write_dirs)]
