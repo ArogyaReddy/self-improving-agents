@@ -19,7 +19,8 @@ from tools.schemas import SchemaValidationError, extract_json_object
 from tools.sync_runtimes import render_agent_markdown
 
 DEFAULT_CLAUDE_MODEL = "claude-sonnet-5"
-DEFAULT_COPILOT_MODEL = "claude-sonnet-4.5"
+# The one model name every Copilot plan accepts; --model picks another where the plan allows.
+DEFAULT_COPILOT_MODEL = "auto"
 
 
 class RuntimeStoppedError(RuntimeError):
@@ -120,17 +121,22 @@ CLAUDE_ROLE_TOOLS: dict[str, tuple[str, str]] = {
     "advisor": ("Read,Edit,Write,Grep,Glob", "NotebookEdit,Bash,WebFetch,WebSearch"),
 }
 
+# --available-tools takes Copilot's real tool names (they differ by model, so list each variant);
+# --allow-tool and --deny-tool take the permission kinds read, write and shell.
+_COPILOT_READ = ["view", "grep", "glob", "rg"]
+_COPILOT_EDIT = ["apply_patch", "edit", "create"]
+_COPILOT_SHELL = ["bash", "read_bash", "stop_bash"]
 COPILOT_ROLE_TOOLS: dict[str, tuple[list[str], list[str], list[str]]] = {
-    "planner": (["read", "search"], ["read", "search"], ["write", "shell"]),
-    "analyzer": (["read", "search"], ["read", "search"], ["write", "shell"]),
+    "planner": (_COPILOT_READ, ["read"], ["write", "shell"]),
+    "analyzer": (_COPILOT_READ, ["read"], ["write", "shell"]),
     "developer": (
-        ["read", "edit", "search", "shell"],
-        ["read", "write", "search", "shell"],
+        [*_COPILOT_READ, *_COPILOT_EDIT, *_COPILOT_SHELL],
+        ["read", "write", "shell"],
         [],
     ),
-    "reviewer": (["read", "search"], ["read", "search"], ["write", "shell"]),
-    "tester": (["read", "search", "shell"], ["read", "search", "shell"], ["write"]),
-    "advisor": (["read", "edit", "search"], ["read", "write", "search"], ["shell"]),
+    "reviewer": (_COPILOT_READ, ["read"], ["write", "shell"]),
+    "tester": ([*_COPILOT_READ, *_COPILOT_SHELL], ["read", "shell"], ["write"]),
+    "advisor": ([*_COPILOT_READ, *_COPILOT_EDIT], ["read", "write"], ["shell"]),
 }
 
 
@@ -466,6 +472,8 @@ class CopilotAdapter:
 
         extra_env = {
             "COPILOT_HOME": str(copilot_home),
+            "COPILOT_CACHE_HOME": str(session_meta_dir / "copilot_cache"),
+            "COPILOT_PKG_CACHE_HOME": str(session_meta_dir / "copilot_cache" / "pkg"),
             "COPILOT_AUTO_UPDATE": "false",
         }
         return cmd, extra_env, usage_file

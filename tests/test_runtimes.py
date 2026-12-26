@@ -10,6 +10,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from tools.runtimes import (
+    COPILOT_ROLE_TOOLS,
     ClaudeAdapter,
     CopilotAdapter,
     InfraError,
@@ -133,6 +134,9 @@ class SchemaAndRuntimeAdapterTests(unittest.TestCase):
             self.assertIn("--excluded-tools=store_memory,vote_memory", cmd)
             self.assertIn("--deny-tool", cmd)
             self.assertEqual(usage_file.parent, meta_dir)
+            # Copilot unpacks itself into its cache; the sandbox refuses ~/Library/Caches.
+            self.assertTrue(Path(env["COPILOT_CACHE_HOME"]).is_relative_to(meta_dir))
+            self.assertTrue(Path(env["COPILOT_PKG_CACHE_HOME"]).is_relative_to(meta_dir))
 
     def test_claude_adapter_raises_session_budget_exceeded_with_cost(self) -> None:
         envelope = {"subtype": "error_max_budget_usd", "total_cost_usd": 0.81}
@@ -214,3 +218,18 @@ class SchemaAndRuntimeAdapterTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CopilotToolNameTests(unittest.TestCase):
+    """--available-tools takes Copilot's real tool names; a wrong name leaves no tool at all."""
+
+    WRITES = {"apply_patch", "edit", "create"}
+    SHELL = {"bash", "read_bash", "stop_bash"}
+
+    def test_each_role_sees_real_tools_and_readers_stay_read_only(self) -> None:
+        for role, (available, _allow, _deny) in COPILOT_ROLE_TOOLS.items():
+            with self.subTest(role=role):
+                seen = set(available)
+                self.assertIn("view", seen)
+                self.assertEqual(bool(seen & self.WRITES), role in {"developer", "advisor"})
+                self.assertEqual(bool(seen & self.SHELL), role in {"developer", "tester"})
