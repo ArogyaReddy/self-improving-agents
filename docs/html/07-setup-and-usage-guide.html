@@ -94,6 +94,11 @@ $PY tools/replay.py --validate-checks
 <li>Switch off everywhere: set <code>PIPELINE_AUTOSTART=0</code>.</li>
 <li>Start it by hand at any time: <code>/axon-pipeline:pipeline &lt;what you want&gt;</code>.</li>
 </ul>
+<h3>Inside the Axon framework</h3>
+<p>The plugin also ships as <code>axon-pipeline</code> in Axon. Refresh it after changing the pipeline, then commit in Axon:</p>
+<pre><code class="language-bash">python3 tools/build_plugin.py --into-axon ~/.claude/.arog/axon
+</code></pre>
+<p>There the automatic start is <strong>off</strong>. Start it with <code>/axon-pipeline:pipeline &lt;what you want&gt;</code>, or switch it on for a project with an empty <code>.pipeline-autostart</code> file. Rules you approve are kept in <code>~/.axon/pipeline/rules/</code>.</p>
 <h2 id="6-daily-use">6. Daily use</h2>
 <p>In Claude Code, from your project, say what you want. From a terminal, run these in this repository and add <code>--project /path/to/project</code> for another project.</p>
 <table>

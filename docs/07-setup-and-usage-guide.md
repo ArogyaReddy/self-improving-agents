@@ -102,6 +102,16 @@ With the plugin installed, a build or fix request in **any** project is pointed 
 - Switch off everywhere: set `PIPELINE_AUTOSTART=0`.
 - Start it by hand at any time: `/axon-pipeline:pipeline <what you want>`.
 
+### Inside the Axon framework
+
+The plugin also ships as `axon-pipeline` in Axon. Refresh it after changing the pipeline, then commit in Axon:
+
+```bash
+python3 tools/build_plugin.py --into-axon ~/.claude/.arog/axon
+```
+
+There the automatic start is **off**. Start it with `/axon-pipeline:pipeline <what you want>`, or switch it on for a project with an empty `.pipeline-autostart` file. Rules you approve are kept in `~/.axon/pipeline/rules/`.
+
 ## 6. Daily use
 
 In Claude Code, from your project, say what you want. From a terminal, run these in this repository and add `--project /path/to/project` for another project.
