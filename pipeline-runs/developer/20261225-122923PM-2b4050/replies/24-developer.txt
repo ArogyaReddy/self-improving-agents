@@ -1,0 +1,8 @@
+Everything is green. Summary of what was implemented, strictly within `scope_paths`:
+
+- `tools/pipeline.py`: added `autostart_opt_out(repo_root)` (checks `.pipeline-no-autostart` marker or `PIPELINE_AUTOSTART` env var) and a `--check-autostart` CLI flag that prints `on`/`off` and exits before any adapter/session is built, with no writes.
+- `pipeline/hooks/pipeline-autostart.sh`: new standalone, executable `UserPromptSubmit` hook script (no import of `tools/pipeline.py`) that reads JSON from stdin, replicates the opt-out check against the payload's `cwd`, and emits `hookSpecificOutput.additionalContext` JSON nudging toward `/pipeline`, or nothing if opted out or the input is malformed/empty/non-JSON.
+- `pipeline/skills/pipeline/SKILL.md`: documents the hook trigger, the two opt-out mechanisms, and plainly states the hook can inject context but can't force a tool call.
+- `tests/test_autostart.py`: new tests covering `autostart_opt_out()`, `--check-autostart` (including a read-only project directory), and the hook script's behavior for normal/opt-out/malformed stdin.
+
+`pytest` (full suite) and `ruff check .` both pass cleanly.

@@ -1,0 +1,10 @@
+Implementation complete and within the allowed scope (`tools/pipeline.py`, `tests/test_auto_rule_proposal.py`).
+
+Summary of changes:
+- Added `_auto_rule_message` and `_maybe_auto_propose_rule` helpers in `tools/pipeline.py`, reusing the existing `propose_rule`/`approve_rule`/`reject_rule` machinery to auto-propose exactly one Advisor rule per run, guarded by a persistent `auto_rule_handled` flag.
+- `run_pipeline_continue`'s `WAITING_FOR_SCOPE` approval now records `scope_extended`/`scope_extended_paths` in state.
+- `main()` invokes the new helper right after a `DONE`/`STOPPED` result (for both start and `--continue` flows, but not `--report-miss`, which already has its own path), and the summary-printing block now safely guards the `WAITING_FOR_APPROVAL` branches (checking for `improvement_proposal`/`rule_proposal` presence) and prints rule details for auto-proposals.
+- The trigger logic lives at the CLI (`main()`) layer rather than inside `run_pipeline_start`/`run_pipeline_continue`, since embedding it lower would have caused many existing direct-call tests (which assert exact `fake.calls` sequences) to unexpectedly pick up spurious advisor calls — this keeps all pre-existing tests green while still auto-triggering for every real CLI invocation.
+- Added `tests/test_auto_rule_proposal.py` covering: STOPPED→auto-proposal, DONE-with-finding→auto-proposal, clean DONE with no proposal, Advisor failure leaving the original result intact, `--report-miss` still working after an auto-proposal is resolved, and repeated `--continue` calls never double-proposing.
+
+Full `pytest` suite and `ruff check .` both pass.

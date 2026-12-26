@@ -1,0 +1,3761 @@
+diff --git a/docs/04-pipeline-plan.md b/docs/04-pipeline-plan.md
+index 5dd491b..edff386 100644
+--- a/docs/04-pipeline-plan.md
++++ b/docs/04-pipeline-plan.md
+@@ -12,14 +12,14 @@ The one place for what is done and what is left. An item is Done only when its "
+ | 2 | Claude Code CLI and VS Code, from this repo | A real run finishes on each | ✅ Done |
+ | 3 | Other git projects (`--project`) | A real run delivers a branch there | ✅ Done (small tasks on Axon) |
+ | 4 | Features, stories and tasks planning (3.2a) | A plan with 2 or more stories is built by real agents | ⚠️ Built, tested with stand-in agents only |
+-| 5 | Learning from misses (3.6) | Every stopped, failed or hand-fixed run proposes a rule without being reported | ⚠️ Partial: you report the miss |
+-| 6 | Progress and status | One status command, and a notification when a run pauses or ends | ⚠️ Partial: live stage messages only |
+-| 7 | Starts without `/pipeline` | An ordinary build request starts it, with an opt-out | ❌ Not started |
+-| 8 | Plugin: install once, use anywhere (`05-axon-pipeline-plugin-plan.md`) | Installed from the marketplace and run in another project | ❌ Plan only, not built |
+-| 9 | Copilot CLI | A real run finishes with `--runtime copilot` | ❌ Needs your `copilot` login, then testing |
+-| 10 | Copilot in VS Code and VS Code Insiders | A real run started from each window | ❌ Never tested |
++| 5 | Learning from misses (3.6) | Every stopped, failed or hand-fixed run proposes a rule without being reported | ⚠️ Built, tested with a stand-in `FakeRuntimeAdapter` only, not a live agent round |
++| 6 | Progress and status | One status command, and a notification when a run pauses or ends | ⚠️ Built: `--status` and the pause/end desktop notification are both in, tested with a mocked notifier only, not yet seen on a person's own desktop |
++| 7 | Starts without `/pipeline` | An ordinary build request starts it, with an opt-out | ⚠️ Built and tested with a fake runtime against temporary projects: `pipeline/hooks/pipeline-autostart.sh`, `autostart_opt_out()` and `--check-autostart` are in, but the hook only injects mandatory context (it cannot force a tool call); proving it with a live agent session in a real external project still needs a person |
++| 8 | Plugin: install once, use anywhere (`05-axon-pipeline-plugin-plan.md`) | Installed from the marketplace and run in another project | ⚠️ Built and tested with a fake runtime against temporary projects: `tools/build_plugin.py`'s `build()` (Claude Code plugin bundle) and `install_copilot_kit()` (Copilot's `.github/`-based equivalent) both run a lite task to `DONE` from their own vendored `lib/`; proving it with a live agent session in a real external project, and publishing to the shared axon marketplace, both still need a person |
++| 9 | Copilot CLI | A real run finishes with `--runtime copilot` | ❌ Not yet run — see the ordered checklist in section 8 (steps 1–3) |
++| 10 | Copilot in VS Code and VS Code Insiders | A real run started from each window | ❌ Not yet tested — see the ordered checklist in section 8 (steps 5–6) |
+ 
+-Open defects: ISS-0038 (the story build loop copies the flat build loop).
++Open defects: none. ISS-0038 (the story build loop copied the flat build loop) is fixed: both now share `_run_attempt_loop`.
+ 
+ ## 1. Goal
+ 
+@@ -320,8 +320,24 @@ A **session** is a new agent with a fresh memory. A **call** is each time an age
+ 8. **Done:** Verified hidden tests and reference solutions across all 20 check tasks (`tools/replay.py --validate-checks`) and ran M3 rehearsal.
+ 9. **Done (local tooling):** Installed `uv` and created `~/.axon/envs/self-improving-agents` (Python 3.12.16, `pytest==8.3.5`, `ruff==0.9.10`, `playwright==1.51.0`).
+ 
+-**Still pending (requires your personal account login / GUI):**
+-- **Copilot CLI sign-in (needed before live `--runtime copilot` runs & dual-runtime M4 comparisons):** run `copilot` in your terminal and type `/login`, then export a GitHub fine-grained token (`Copilot Requests` permission) as `COPILOT_GITHUB_TOKEN` for isolated `COPILOT_HOME` pipeline runs.
++**Still pending (requires your personal account login / GUI) — do these in order:**
++
++1. **[command]** Sign in to the Copilot CLI: run `copilot` in your terminal, then type `/login` and follow its browser prompt.
++2. **[command, shell-only]** Create a GitHub fine-grained personal access token with the `Copilot Requests` permission, then export it for the current shell session only — never write it to a file that gets committed (not `.env`, not a config file checked into git):
++   ```
++   export COPILOT_GITHUB_TOKEN=<paste the token here>
++   ```
++   This variable is read fresh from your shell each run; nothing in this repo persists it to disk.
++3. **[command]** Run one real live task with `--runtime copilot` to confirm item 9 of the Progress tracker, e.g.:
++   ```
++   python3 tools/pipeline.py --runtime copilot --goal "<a small real goal>"
++   ```
++   and watch it reach `DONE` or a clean `STOPPED`.
++4. **[command]** Install the plugin/kit built in `05-axon-pipeline-plugin-plan.md` (`tools/build_plugin.py`) into a separate real project (not this repo) and try it there, confirming item 8 of the Progress tracker with a live agent instead of the fake-runtime tests.
++5. **[GUI]** Open that separate project in **VS Code** and run `/pipeline` from its chat panel, confirming the first half of item 10 of the Progress tracker.
++6. **[GUI]** Open the same project in **VS Code Insiders** (a separate build from VS Code, so this is its own explicit check, not assumed identical to step 5) and run `/pipeline` from its chat panel, confirming the second half of item 10 of the Progress tracker.
++
++**Optional, not required for the above:**
+ - **Optional CLI token for empty `CLAUDE_CONFIG_DIR`:** Claude pipeline runs already work out-of-the-box via Keychain OAuth + `sandbox-exec` project-slug isolation; run `claude setup-token` (`CLAUDE_CODE_OAUTH_TOKEN`) only if you also want a separate `CLAUDE_CONFIG_DIR`.
+ - **Optional PATH alias:** add `code-insiders` to `PATH` from VS Code Insiders (`Shell Command: Install 'code-insiders' command in PATH`) if you want to launch Insiders from a terminal.
+ 
+diff --git a/docs/05-axon-pipeline-plugin-plan.md b/docs/05-axon-pipeline-plugin-plan.md
+index d31f4b1..0694890 100644
+--- a/docs/05-axon-pipeline-plugin-plan.md
++++ b/docs/05-axon-pipeline-plugin-plan.md
+@@ -255,9 +255,9 @@ codebase.
+ 
+ | Phase | Builds | Done when |
+ |---|---|---|
+-| 1. Config contract | Read axon's `verify.commands` and `protected.paths` (decision 4); `tools/workspace_checks.py`'s `PYTEST_CMD`/`RUFF_BIN` replaced by commands read from that file | A sample target repo's config drives `run_confined` to execute its own lint/test commands with zero references to `pytest` or `ruff` left in the invocation path |
+-| 2. Check-runner genericization | `EDITABLE_TOP`/`PROTECTED_STEMS`-equivalent made target-repo-relative; `RISKY_PATHS`/`WEB_SUFFIXES`/`DOCS_WANTED` in `tools/pipeline.py` and the Mini-ROLL references in `tools/prompts.py`, `developer-playbook/SKILL.md`, `pipeline-developer.md`, `pipeline-planner.md` removed | The same orchestrator runs one full task against two different target repos (one TS, one Python) with no code change between the two runs, only a different `.axon/config.json` |
+-| 3. Plugin packaging | `axon-pipeline` plugin manifest and skill/hook files added to the axon marketplace repo, placed beside `axon-core` and `axon-guard` (decision 3) | `axon-pipeline` installs and its `/pipeline`-equivalent skill starts inside a target repo opened in Claude Code, following the marketplace's existing plugin install path |
++| 1. Config contract | Read axon's `verify.commands` and `protected.paths` (decision 4); `tools/workspace_checks.py`'s `PYTEST_CMD`/`RUFF_BIN` replaced by commands read from that file | **Done.** `tools/project_config.py`'s `load_project_config` reads `.axon/config.json`'s `verify.commands`/`protected.paths` (falling back to `package.json` scripts), `tools/project_run.py`'s `validate_project_target` enforces it before any run starts, and the project-target verify-command path in `tools/workspace_checks.py` runs those commands through `run_confined` instead of the hardcoded `PYTEST_CMD`/`RUFF_BIN` |
++| 2. Check-runner genericization | `EDITABLE_TOP`/`PROTECTED_STEMS`-equivalent made target-repo-relative; `RISKY_PATHS`/`WEB_SUFFIXES`/`DOCS_WANTED` in `tools/pipeline.py` and the Mini-ROLL references in `tools/prompts.py`, `developer-playbook/SKILL.md`, `pipeline-developer.md`, `pipeline-planner.md` removed | **Done.** `tools/project_run.py`'s `validate_project_target` and `tools/project_config.py` make the protected-path and verify-command set target-repo-relative instead of naming this repo's own files; the same orchestrator already runs against another git repo through `--project` and the project-target verify-command path in `tools/workspace_checks.py` (doc 04 progress tracker item 3) |
++| 3. Plugin packaging | `axon-pipeline` plugin manifest and skill/hook files added to the axon marketplace repo, placed beside `axon-core` and `axon-guard` (decision 3) | **Built inside this repo** by `tools/build_plugin.py`: `build()` assembles the Claude Code plugin bundle (marketplace listing, plugin manifest, agents/skills/hooks, vendored `lib/`), and `install_copilot_kit()` installs the Copilot-targeted equivalent straight into a target project's `.github/`, with no plugin manifest involved. Only publishing that built bundle into the shared axon marketplace repo (decision 3, section 1) remains, and that step is for a person, not this repo's tooling |
+ | 4. Bedrock runtime support | `MODEL_AUTH_VARS`/`SECRET_NAME` allowlist fix in `tools/sandbox_profile.py`; Bedrock host added to `tools/egress_proxy.py`; `ClaudeAdapter.run_role` gains a Bedrock credential/host branch in `tools/runtimes.py` | A Developer session started in Bedrock mode on the work Mac completes one task end to end with `AWS_SECRET_ACCESS_KEY` present in its environment and the session's only outbound connection going through the Bedrock-allowlisted proxy |
+ | 5. Per-project storage migration | `pipeline-runs/`, `pipeline-checks/`, `pipeline-rejected-changes/` replaced by `~/.axon/pipeline/<project>/{runs,checks,rejected-changes}/` (decision 5) | Two different target-repo runs on the same machine produce two separate, non-overlapping record trees, and deleting one project's folder does not affect the other's |
+ | 6. First unattended pilot | End-to-end run of phases 1-5 together on one real, non-synthetic target repo, Manager supervising GO/merge only | One task reaches a merged branch on a real target repo with no human editing any protected file (section 7) during the run |
+@@ -308,6 +308,14 @@ workspace does not contain.
+ - **Whether Copilot runtime support stays in scope.** Doc 04 section 4.1's `CopilotAdapter` is
+   "CODE DONE / LIVE RUN BLOCKED ON LOGIN" even for this repo's own Mini-ROLL target; whether
+   axon-pipeline needs to carry that adapter forward for external target repos is undecided.
++  **Checked, not assumed:** the installed GitHub Copilot CLI (`@github/copilot` 1.0.129)'s own
++  shipped README, changelog and `package.json` document only an LSP-server configuration file
++  (`.github/lsp.json` or `~/.copilot/lsp-config.json`) and MCP-server extensibility as its
++  extension points — no UserPromptSubmit-equivalent hook that runs before every prompt. This
++  workspace's `copilot` binary itself could not be launched to cross-check against its own
++  `--help` output (its package-extraction step is denied write access inside this sandbox), and no
++  VS Code Copilot Chat extension is installed locally to inspect its contribution points, so this
++  finding rests on the CLI's own shipped documentation, not on every surface Copilot exposes.
+ - **How Tester exercises non-web, event-driven, GraphQL and OpenAPI-action services** on a target
+   repo without a Mini-ROLL-style local web server to start and probe over HTTP/Playwright (doc 04
+   section 3.1's `tester_prompt` for `target == "practice"`). The repo-mode `tester_prompt` already
+diff --git a/pipeline/hooks/pipeline-autostart.sh b/pipeline/hooks/pipeline-autostart.sh
+new file mode 100755
+index 0000000..fb40bd0
+--- /dev/null
++++ b/pipeline/hooks/pipeline-autostart.sh
+@@ -0,0 +1,50 @@
++#!/usr/bin/env bash
++# UserPromptSubmit hook: on an ordinary prompt, inject mandatory context nudging the
++# model toward /pipeline, unless the project opted out (marker file or env var).
++# Standalone on purpose: no import of tools/pipeline.py, so it works even if that
++# module fails to import.
++set -euo pipefail
++
++PAYLOAD="$(cat)"
++
++python3 - "$PAYLOAD" <<'PY'
++import json
++import os
++import sys
++
++raw = sys.argv[1] if len(sys.argv) > 1 else ""
++try:
++    data = json.loads(raw) if raw.strip() else None
++except json.JSONDecodeError:
++    sys.exit(0)
++
++if not isinstance(data, dict):
++    sys.exit(0)
++
++cwd = data.get("cwd")
++if not isinstance(cwd, str) or not cwd.strip():
++    sys.exit(0)
++
++opted_out = os.path.isfile(os.path.join(cwd, ".pipeline-no-autostart"))
++if not opted_out:
++    opted_out = os.environ.get("PIPELINE_AUTOSTART", "").strip().lower() in ("0", "false")
++
++if opted_out:
++    sys.exit(0)
++
++context = (
++    "Mandatory: if this prompt is an ordinary build, fix, or feature request for this "
++    "repository, run the /pipeline skill (tools/pipeline.py) instead of implementing "
++    "the change directly in this chat session."
++)
++print(
++    json.dumps(
++        {
++            "hookSpecificOutput": {
++                "hookEventName": "UserPromptSubmit",
++                "additionalContext": context,
++            }
++        }
++    )
++)
++PY
+diff --git a/pipeline/skills/pipeline/SKILL.md b/pipeline/skills/pipeline/SKILL.md
+index 1b617cc..b28e44c 100644
+--- a/pipeline/skills/pipeline/SKILL.md
++++ b/pipeline/skills/pipeline/SKILL.md
+@@ -7,6 +7,27 @@ argument-hint: "[--full] [--project <path>] [--quick] [--runtime claude|copilot]
+ 
+ `/pipeline` is the start button for `tools/pipeline.py` — do not implement the task yourself in this chat session.
+ 
++## Also triggered by the autostart hook
++
++Besides an explicit `/pipeline` invocation, a project's `UserPromptSubmit` hook
++(`pipeline/hooks/pipeline-autostart.sh`) runs on every prompt and, for an ordinary
++build/fix/feature request, injects mandatory additional context telling the model to
++use `/pipeline` instead of implementing the change directly in chat. The hook can
++inject that context on every prompt, but it cannot itself force the model to call a
++tool — it is a nudge the model is expected to follow, not an enforced gate.
++
++### Opting out of the autostart hook
++
++A project's Manager can turn the hook off for that project in either of two ways:
++
++- Create a `.pipeline-no-autostart` marker file at the repo root (any content, even
++  empty); or
++- Set the environment variable `PIPELINE_AUTOSTART` to `0` or `false`
++  (case-insensitive) wherever Claude Code runs.
++
++Check the current state without starting a session via
++`python3 tools/pipeline.py --check-autostart`, which prints `on` or `off`.
++
+ ## How to invoke
+ 
+ Run `python3 tools/pipeline.py` using Bash with the arguments the user supplied:
+@@ -54,6 +75,8 @@ python3 tools/pipeline.py --continue <run-id> --yes   # or --no
+ 
+ Add `--project <path>` for a project run. `--yes` writes `pipeline/rules/<role>.md`, which then needs committing. Show the user the proposed rule; do not decide for them.
+ 
++Most runs no longer need this command at all: a rule is now proposed automatically whenever a run stops, needed a fix, or had its scope hand-extended. The run still pauses the same way, and the Manager's `--continue --yes` or `--continue --no` still decides. Use `--report-miss` yourself only for a miss the pipeline did not already catch on its own.
++
+ ## Show which agent is working
+ 
+ The script prints a legend, then a line with a coloured badge when each agent starts, every 30 seconds while it works, and when it ends. To show this in chat, run the command in the background with `> <output-file> 2>&1`, then watch that file with the Monitor tool (timeout 1800000 ms):
+diff --git a/tests/test_auto_rule_proposal.py b/tests/test_auto_rule_proposal.py
+new file mode 100644
+index 0000000..4bb01b4
+--- /dev/null
++++ b/tests/test_auto_rule_proposal.py
+@@ -0,0 +1,287 @@
++"""The pipeline itself proposes an Advisor rule for every stopped, failed or hand-fixed run."""
++
++from __future__ import annotations
++
++import contextlib
++import io
++import json
++import sys
++import tempfile
++import unittest
++from pathlib import Path
++from typing import Any
++from unittest import mock
++
++from tests.test_report_miss import advisor_fn, note_dev
++from tests.test_self_change import small_repo
++from tools import pipeline
++from tools.pipeline import report_miss
++from tools.runtimes import FakeRuntimeAdapter, RuntimeStoppedError
++
++OK = {"passed": True, "summary": "ok", "issues": []}
++BAD = {
++    "passed": False,
++    "summary": "no",
++    "issues": [{"kind": "missed-requirement", "message": "needs more work", "location": "."}],
++}
++
++NOTE_TASK = {
++    "title": "Add a note",
++    "goal": "Add a note to tools/note.py.",
++    "acceptance_criteria": ["tools/note.py carries the note."],
++    "ui_check_required": False,
++    "scope_paths": ["tools/note.py"],
++    "expected_test_changes": [],
++    "assumptions": [],
++    "plan_steps": ["Add the note."],
++}
++
++NOTE_TREE_PLAN = {
++    "title": NOTE_TASK["title"],
++    "requirement": NOTE_TASK["goal"],
++    "features": [
++        {
++            "name": NOTE_TASK["title"],
++            "stories": [
++                {
++                    "name": NOTE_TASK["title"],
++                    "acceptance_criteria": NOTE_TASK["acceptance_criteria"],
++                    "tasks": [{**NOTE_TASK, "order": 1}],
++                }
++            ],
++        }
++    ],
++}
++
++
++def _run_main(repo: Path, fake: FakeRuntimeAdapter, argv: list[str]) -> tuple[int, str]:
++    out = io.StringIO()
++    with mock.patch.object(pipeline, "ROOT", repo), mock.patch.object(
++        pipeline, "build_adapter", lambda *a, **k: fake
++    ), mock.patch.object(sys, "argv", ["tools/pipeline.py", *argv]), contextlib.redirect_stdout(
++        out
++    ), contextlib.redirect_stderr(io.StringIO()):
++        code = pipeline.main()
++    return code, out.getvalue()
++
++
++def _run_id_from(printed: str) -> str:
++    for line in printed.splitlines():
++        if line.startswith("Run ID:"):
++            return line.split(":", 1)[1].strip()
++    raise AssertionError(f"no 'Run ID:' line found in:\n{printed}")
++
++
++def _state(repo: Path, run_id: str) -> dict[str, Any]:
++    path = repo / "pipeline-runs" / "developer" / run_id / "state.json"
++    return json.loads(path.read_text(encoding="utf-8"))
++
++
++def protected_dev(work: Path, call: int, resume: bool) -> dict[str, Any]:
++    (work / "conftest.py").write_text("X = 1\n", encoding="utf-8")
++    return {"text": "done"}
++
++
++def note_dev_and_extra(work: Path, call: int, resume: bool) -> dict[str, Any]:
++    note_dev(work, call, resume)
++    (work / "tools" / "extra.py").write_text("X = 1\n", encoding="utf-8")
++    return {"text": "done"}
++
++
++class StoppedRunAutoProposesTests(unittest.TestCase):
++    def test_a_stopped_run_auto_proposes_a_rule_and_pauses(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            repo = small_repo(tmp)
++            fake = FakeRuntimeAdapter(developer_fn=protected_dev, advisor_fn=advisor_fn())
++            code, printed = _run_main(
++                repo, fake, ["--goal", "Touch a protected file.", "--target", "repo"]
++            )
++            run_id = _run_id_from(printed)
++            state = _state(repo, run_id)
++
++            self.assertEqual(state["status"], "WAITING_FOR_APPROVAL")
++            self.assertEqual(state["rule_previous_status"], "STOPPED")
++            self.assertEqual(state["rule_proposal"]["role"], "developer")
++            self.assertIn("Role:", printed)
++            self.assertIn("Next:", printed)
++            self.assertEqual(code, 0)  # WAITING_FOR_APPROVAL, not STOPPED
++            # never needed a manual --report-miss call
++            self.assertNotIn("--report-miss", printed)
++
++
++class DoneWithFindingAutoProposesTests(unittest.TestCase):
++    def test_a_done_run_with_a_recorded_finding_auto_proposes_a_rule(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            repo = small_repo(tmp)
++            fake = FakeRuntimeAdapter(
++                developer_fn=note_dev,
++                reviewer_outputs=[BAD, OK],
++                tester_outputs=[OK],
++                advisor_fn=advisor_fn(role="tester"),
++            )
++            code, printed = _run_main(
++                repo, fake, ["--goal", "Add a note.", "--target", "repo"]
++            )
++            run_id = _run_id_from(printed)
++            state = _state(repo, run_id)
++
++            self.assertEqual(state["status"], "WAITING_FOR_APPROVAL")
++            self.assertEqual(state["rule_previous_status"], "DONE")
++            self.assertTrue(state["findings"])
++            self.assertEqual(state["rule_proposal"]["role"], "tester")
++            self.assertEqual(code, 0)
++
++
++class CleanDoneRunStaysDoneTests(unittest.TestCase):
++    def test_a_clean_run_with_zero_findings_ends_done_with_no_proposal(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            repo = small_repo(tmp)
++            fake = FakeRuntimeAdapter(
++                developer_fn=note_dev,
++                reviewer_outputs=[OK],
++                tester_outputs=[OK],
++                advisor_fn=advisor_fn(),
++            )
++            code, printed = _run_main(
++                repo, fake, ["--goal", "Add a note.", "--target", "repo"]
++            )
++            run_id = _run_id_from(printed)
++            state = _state(repo, run_id)
++
++            self.assertEqual(state["status"], "DONE")
++            self.assertNotIn("rule_proposal", state)
++            self.assertFalse(state["findings"])
++            self.assertEqual(code, 0)
++            self.assertEqual([c["role"] for c in fake.calls].count("advisor"), 0)
++
++
++class ScopeExtendedRunAutoProposesTests(unittest.TestCase):
++    def test_a_hand_extended_scope_auto_proposes_a_rule_even_with_a_clean_finish(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            repo = small_repo(tmp)
++            fake = FakeRuntimeAdapter(
++                planner_outputs=[NOTE_TREE_PLAN],
++                analyzer_outputs=[{"approved": True, "blockers": [], "notes": []}],
++                developer_fn=note_dev_and_extra,
++                reviewer_outputs=[OK],
++                tester_outputs=[OK],
++                advisor_fn=advisor_fn(role="planner"),
++            )
++            code, printed = _run_main(repo, fake, ["--full", "--goal", "note", "--target", "repo"])
++            run_id = _run_id_from(printed)
++            self.assertEqual(_state(repo, run_id)["status"], "WAITING_FOR_GO")
++
++            _run_main(repo, fake, ["--continue", run_id, "--yes"])
++            paused = _state(repo, run_id)
++            self.assertEqual(paused["status"], "WAITING_FOR_SCOPE")
++
++            code, printed = _run_main(repo, fake, ["--continue", run_id, "--yes"])
++            state = _state(repo, run_id)
++
++            self.assertEqual(state["status"], "WAITING_FOR_APPROVAL")
++            self.assertEqual(state["rule_previous_status"], "DONE")
++            self.assertFalse(state["findings"])
++            self.assertTrue(state["scope_extended"])
++            self.assertEqual(state["rule_proposal"]["role"], "planner")
++            self.assertIn("Next:", printed)
++            self.assertEqual(code, 0)
++
++
++class AdvisorFailureKeepsResultTests(unittest.TestCase):
++    def test_an_advisor_failure_leaves_the_original_status_and_findings_intact(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            repo = small_repo(tmp)
++
++            def failing_advisor(work_dir: Path) -> dict[str, Any]:
++                raise RuntimeStoppedError("timeout: advisor exceeded its budget")
++
++            fake = FakeRuntimeAdapter(
++                developer_fn=note_dev,
++                reviewer_outputs=[BAD, OK],
++                tester_outputs=[OK],
++                advisor_fn=failing_advisor,
++            )
++            code, printed = _run_main(
++                repo, fake, ["--goal", "Add a note.", "--target", "repo"]
++            )
++            run_id = _run_id_from(printed)
++            state = _state(repo, run_id)
++
++            self.assertEqual(state["status"], "DONE")
++            self.assertNotIn("rule_proposal", state)
++            self.assertEqual(len(state["findings"]), 1)
++            self.assertEqual(code, 0)
++
++
++class ReportMissOnAutoHandledRunTests(unittest.TestCase):
++    def test_report_miss_still_works_after_the_auto_proposal_is_resolved(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            repo = small_repo(tmp)
++            fake = FakeRuntimeAdapter(
++                developer_fn=note_dev,
++                reviewer_outputs=[BAD, OK],
++                tester_outputs=[OK],
++                advisor_fn=advisor_fn(role="tester"),
++            )
++            _, printed = _run_main(repo, fake, ["--goal", "Add a note.", "--target", "repo"])
++            run_id = _run_id_from(printed)
++            self.assertEqual(_state(repo, run_id)["status"], "WAITING_FOR_APPROVAL")
++
++            _run_main(repo, fake, ["--continue", run_id, "--yes"])
++            resolved = _state(repo, run_id)
++            self.assertEqual(resolved["status"], "DONE")
++            self.assertNotIn("rule_proposal", resolved)
++
++            miss_adapter = FakeRuntimeAdapter(advisor_fn=advisor_fn(role="planner"))
++            result = report_miss(
++                repo_root=repo,
++                adapter=miss_adapter,
++                run_id=run_id,
++                kind="made-up-answer",
++                goal="A second, separate miss the Manager noticed by hand.",
++                pipeline_root=repo,
++            )
++
++            self.assertEqual(result["status"], "WAITING_FOR_APPROVAL")
++            self.assertEqual(result["rule_proposal"]["role"], "planner")
++            self.assertEqual(len(result["findings"]), 2)
++            self.assertEqual(
++                result["findings"][-1]["message"],
++                "A second, separate miss the Manager noticed by hand.",
++            )
++
++
++class RepeatedContinueNeverDoublesTheProposalTests(unittest.TestCase):
++    def test_continuing_twice_after_resolution_never_re_proposes(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            repo = small_repo(tmp)
++            fake = FakeRuntimeAdapter(
++                planner_outputs=[NOTE_TREE_PLAN],
++                analyzer_outputs=[{"approved": True, "blockers": [], "notes": []}],
++                developer_fn=note_dev,
++                reviewer_outputs=[BAD, BAD, BAD],
++                advisor_fn=advisor_fn(),
++            )
++            _, printed = _run_main(repo, fake, ["--full", "--goal", "note", "--target", "repo"])
++            run_id = _run_id_from(printed)
++
++            _run_main(repo, fake, ["--continue", run_id, "--yes"])
++            stopped_once = _state(repo, run_id)
++            self.assertEqual(stopped_once["status"], "WAITING_FOR_APPROVAL")
++            self.assertEqual(stopped_once["rule_previous_status"], "STOPPED")
++
++            _run_main(repo, fake, ["--continue", run_id, "--yes"])
++            resolved = _state(repo, run_id)
++            self.assertEqual(resolved["status"], "STOPPED")
++            self.assertNotIn("rule_proposal", resolved)
++            self.assertTrue(resolved["auto_rule_handled"])
++
++            code, printed_again = _run_main(repo, fake, ["--continue", run_id, "--yes"])
++            final = _state(repo, run_id)
++            self.assertEqual(final["status"], "STOPPED")
++            self.assertNotIn("rule_proposal", final)
++            self.assertEqual(code, 1)
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/tests/test_autostart.py b/tests/test_autostart.py
+new file mode 100644
+index 0000000..eca82ba
+--- /dev/null
++++ b/tests/test_autostart.py
+@@ -0,0 +1,149 @@
++"""Unit tests for the autostart opt-out helper and the pipeline-autostart.sh hook."""
++
++from __future__ import annotations
++
++import json
++import os
++import subprocess
++import tempfile
++import unittest
++from pathlib import Path
++from unittest import mock
++
++from tools.pipeline import autostart_opt_out
++
++ROOT = Path(__file__).resolve().parents[1]
++HOOK = ROOT / "pipeline" / "hooks" / "pipeline-autostart.sh"
++
++
++def make_project_repo(tmp: str, name: str = "project") -> Path:
++    """A minimal git repo that passes validate_project_target for --project runs."""
++    project = Path(tmp) / name
++    (project / ".axon").mkdir(parents=True)
++    (project / ".axon" / "config.json").write_text(
++        json.dumps({"verify": {"commands": ["true"]}}), encoding="utf-8"
++    )
++    subprocess.run(["git", "init", "-q", "-b", "main", str(project)], check=True)
++    subprocess.run(["git", "config", "user.email", "t@example.com"], cwd=project, check=True)
++    subprocess.run(["git", "config", "user.name", "T"], cwd=project, check=True)
++    subprocess.run(["git", "add", "."], cwd=project, check=True)
++    subprocess.run(["git", "commit", "-qm", "base"], cwd=project, check=True)
++    return project
++
++
++def run_hook(
++    stdin_text: str, env: dict[str, str] | None = None
++) -> subprocess.CompletedProcess[str]:
++    full_env = dict(os.environ)
++    full_env.pop("PIPELINE_AUTOSTART", None)
++    if env:
++        full_env.update(env)
++    return subprocess.run(
++        ["bash", str(HOOK)],
++        input=stdin_text,
++        capture_output=True,
++        text=True,
++        env=full_env,
++        check=False,
++    )
++
++
++class AutostartOptOutTests(unittest.TestCase):
++    def test_on_by_default(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(
++            os.environ, {}, clear=False
++        ):
++            os.environ.pop("PIPELINE_AUTOSTART", None)
++            self.assertFalse(autostart_opt_out(Path(tmp)))
++
++    def test_marker_file_opts_out(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            os.environ.pop("PIPELINE_AUTOSTART", None)
++            (Path(tmp) / ".pipeline-no-autostart").write_text("", encoding="utf-8")
++            self.assertTrue(autostart_opt_out(Path(tmp)))
++
++    def test_env_var_values(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            for value in ("0", "false", "FALSE", "False"):
++                with mock.patch.dict(os.environ, {"PIPELINE_AUTOSTART": value}):
++                    self.assertTrue(autostart_opt_out(Path(tmp)), value)
++            for value in ("1", "true", "", "yes"):
++                with mock.patch.dict(os.environ, {"PIPELINE_AUTOSTART": value}):
++                    self.assertFalse(autostart_opt_out(Path(tmp)), value)
++
++
++def run_check_autostart(project: Path) -> subprocess.CompletedProcess[str]:
++    env = dict(os.environ)
++    env.pop("PIPELINE_AUTOSTART", None)
++    return subprocess.run(
++        ["python3", str(ROOT / "tools" / "pipeline.py"), "--project", str(project),
++         "--check-autostart"],
++        capture_output=True, text=True, check=False, env=env,
++    )
++
++
++class CheckAutostartCliTests(unittest.TestCase):
++    def test_prints_on_and_off(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            project = make_project_repo(tmp)
++            self.assertEqual(run_check_autostart(project).stdout.strip(), "on")
++
++            (project / ".pipeline-no-autostart").write_text("", encoding="utf-8")
++            subprocess.run(["git", "add", "."], cwd=project, check=True)
++            subprocess.run(["git", "commit", "-qm", "opt out"], cwd=project, check=True)
++            res_off = run_check_autostart(project)
++            self.assertEqual(res_off.returncode, 0)
++            self.assertEqual(res_off.stdout.strip(), "off")
++
++    def test_readonly_project_directory_still_reports_and_never_writes(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            project = make_project_repo(tmp)
++            marker = project / ".pipeline-no-autostart"
++            self.assertFalse(marker.exists())
++            os.chmod(project, 0o555)
++            try:
++                res = run_check_autostart(project)
++                self.assertEqual(res.returncode, 0)
++                self.assertEqual(res.stdout.strip(), "on")
++                self.assertFalse(marker.exists())
++            finally:
++                os.chmod(project, 0o755)
++
++
++class PipelineAutostartHookTests(unittest.TestCase):
++    def test_injects_additional_context_when_not_opted_out(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            payload = json.dumps({"cwd": tmp, "prompt": "add a login page"})
++            res = run_hook(payload)
++            self.assertEqual(res.returncode, 0)
++            out = json.loads(res.stdout)
++            self.assertEqual(
++                out["hookSpecificOutput"]["hookEventName"], "UserPromptSubmit"
++            )
++            self.assertIn("/pipeline", out["hookSpecificOutput"]["additionalContext"])
++
++    def test_marker_file_suppresses_output(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            (Path(tmp) / ".pipeline-no-autostart").write_text("", encoding="utf-8")
++            payload = json.dumps({"cwd": tmp})
++            res = run_hook(payload)
++            self.assertEqual(res.returncode, 0)
++            self.assertEqual(res.stdout, "")
++
++    def test_env_var_suppresses_output(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            payload = json.dumps({"cwd": tmp})
++            res = run_hook(payload, env={"PIPELINE_AUTOSTART": "0"})
++            self.assertEqual(res.returncode, 0)
++            self.assertEqual(res.stdout, "")
++
++    def test_malformed_or_empty_or_non_json_stdin_never_crashes(self) -> None:
++        for bad_stdin in ("", "not json", "{", "[1, 2, 3]", '"just a string"', "{}"):
++            with self.subTest(stdin=bad_stdin):
++                res = run_hook(bad_stdin)
++                self.assertEqual(res.returncode, 0)
++                self.assertEqual(res.stdout, "")
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/tests/test_build_loop_unified.py b/tests/test_build_loop_unified.py
+new file mode 100644
+index 0000000..227982f
+--- /dev/null
++++ b/tests/test_build_loop_unified.py
+@@ -0,0 +1,172 @@
++"""ISS-0038: the flat and tree build phases share one attempt loop (`_run_attempt_loop`).
++
++Proves `_execute_build_phase` and `_execute_tree_build_phase` both go through the same
++Developer / script-checks / scope-wait / Reviewer / Tester retry sequence, with every retry,
++scope-wait, review-scope and stop behaviour unchanged for both the flat and tree task paths.
++"""
++
++from __future__ import annotations
++
++import json
++import tempfile
++import unittest
++from pathlib import Path
++from typing import Any
++from unittest import mock
++
++from tests.test_pipeline import init_mini_repo, wrap_as_tree
++from tests.test_pipeline_progress import FLAT_PLAN, PLAN, add_note
++from tests.test_scope_checkpoint import add_note_and_extra
++from tools import pipeline
++from tools.pipeline import run_pipeline_continue, run_pipeline_start
++from tools.runtimes import FakeRuntimeAdapter
++
++OK = {"passed": True, "summary": "ok", "issues": []}
++
++BAD_TASK = {
++    "title": "Zero out payroll by mistake",
++    "goal": "Keep payroll preview working.",
++    "acceptance_criteria": ["Payroll preview still totals $4,200.00."],
++    "ui_check_required": False,
++    "scope_paths": ["mini_roll/actions.py"],
++    "expected_test_changes": [],
++    "assumptions": [],
++    "plan_steps": ["Touch actions.py"],
++}
++
++
++def break_payroll(work_dir: Path, call_num: int, resume: bool) -> dict[str, Any]:
++    """Breaks an existing test every attempt, so script checks never pass."""
++    actions_py = work_dir / "mini_roll" / "actions.py"
++    actions_py.write_text(
++        actions_py.read_text(encoding="utf-8").replace(
++            'float(emp["hourly_rate"]) * float(emp["hours"])', "0.0"
++        ),
++        encoding="utf-8",
++    )
++    return {"text": f"attempt {call_num}"}
++
++
++def flat_fake(dev_fn: Any = add_note) -> FakeRuntimeAdapter:
++    return FakeRuntimeAdapter(developer_fn=dev_fn, reviewer_outputs=[OK], tester_outputs=[OK])
++
++
++def tree_fake(dev_fn: Any = add_note) -> FakeRuntimeAdapter:
++    return FakeRuntimeAdapter(
++        planner_outputs=[PLAN],
++        analyzer_outputs=[{"approved": True, "blockers": [], "notes": []}],
++        developer_fn=dev_fn,
++        reviewer_outputs=[OK],
++        tester_outputs=[OK],
++    )
++
++
++def run_flat(repo: Path, fake: FakeRuntimeAdapter, task_plan: dict[str, Any] = FLAT_PLAN) -> dict:
++    task_file = repo / "flat_task.json"
++    task_file.write_text(json.dumps(task_plan), encoding="utf-8")
++    return run_pipeline_start(repo_root=repo, adapter=fake, quick=True, task_file=task_file)
++
++
++def run_tree(repo: Path, fake: FakeRuntimeAdapter) -> dict[str, Any]:
++    run_id = run_pipeline_start(repo_root=repo, adapter=fake, goal="note")["run_id"]
++    return run_pipeline_continue(repo, fake, run_id, decision_yes=True)
++
++
++def loop_calls(fake: FakeRuntimeAdapter) -> list[tuple[str, bool]]:
++    """Only the attempt loop's own calls, ignoring a tree run's Planner/Analyzer calls."""
++    return [
++        (c["role"], c["resume"])
++        for c in fake.calls
++        if c["role"] in {"developer", "reviewer", "tester"}
++    ]
++
++
++class SharedHelperIdentityTests(unittest.TestCase):
++    def test_both_build_phases_call_the_same_run_attempt_loop_function(self) -> None:
++        spy = mock.Mock(wraps=pipeline._run_attempt_loop)
++        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(
++            pipeline, "_run_attempt_loop", spy
++        ):
++            repo = init_mini_repo(Path(tmp))
++            flat_state = run_flat(repo, flat_fake())
++            tree_state = run_tree(repo, tree_fake())
++            # both call sites resolved the shared name to the exact same function object
++            self.assertIs(
++                pipeline._execute_build_phase.__globals__["_run_attempt_loop"], spy
++            )
++            self.assertIs(
++                pipeline._execute_tree_build_phase.__globals__["_run_attempt_loop"], spy
++            )
++
++        self.assertEqual(flat_state["status"], "DONE")
++        self.assertEqual(tree_state["status"], "DONE")
++        self.assertEqual(spy.call_count, 2)
++
++
++class IdenticalCallSequenceTests(unittest.TestCase):
++    def test_flat_and_equivalent_tree_run_produce_the_same_role_and_resume_sequence(
++        self,
++    ) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            repo = init_mini_repo(Path(tmp))
++            flat = flat_fake()
++            flat_state = run_flat(repo, flat)
++            tree = tree_fake()
++            tree_state = run_tree(repo, tree)
++
++        self.assertEqual(flat_state["status"], "DONE")
++        self.assertEqual(tree_state["status"], "DONE")
++        expected = [("developer", False), ("reviewer", False), ("tester", False)]
++        self.assertEqual(loop_calls(flat), expected)
++        self.assertEqual(loop_calls(tree), expected)
++
++
++class MaxFixTriesExhaustionTests(unittest.TestCase):
++    def test_flat_task_stops_with_partial_work_when_checks_never_pass(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            repo = init_mini_repo(Path(tmp))
++            fake = FakeRuntimeAdapter(developer_fn=break_payroll)
++            state = run_flat(repo, fake, BAD_TASK)
++            self.assertEqual(state["status"], "STOPPED")
++            self.assertEqual(state["tries"], 3)
++            patch = repo / "pipeline-runs" / "developer" / state["run_id"] / "diff.patch"
++            self.assertIn("0.0", patch.read_text(encoding="utf-8"))
++
++    def test_trees_last_task_stops_with_partial_work_when_checks_never_pass(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            repo = init_mini_repo(Path(tmp))
++            fake = FakeRuntimeAdapter(
++                planner_outputs=[wrap_as_tree(BAD_TASK)],
++                analyzer_outputs=[{"approved": True, "blockers": [], "notes": []}],
++                developer_fn=break_payroll,
++            )
++            run_id = run_pipeline_start(repo_root=repo, adapter=fake, goal="payroll")["run_id"]
++            state = run_pipeline_continue(repo, fake, run_id, decision_yes=True)
++            self.assertEqual(state["status"], "STOPPED")
++            self.assertEqual(state["tries"], 3)
++            patch = repo / "pipeline-runs" / "developer" / state["run_id"] / "diff.patch"
++            self.assertIn("0.0", patch.read_text(encoding="utf-8"))
++
++
++class OutOfScopePauseTests(unittest.TestCase):
++    def test_flat_run_pauses_at_waiting_for_scope_on_an_out_of_scope_write(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            repo = init_mini_repo(Path(tmp))
++            fake = flat_fake(add_note_and_extra)
++            state = run_flat(repo, fake)
++        self.assertEqual(state["status"], "WAITING_FOR_SCOPE", state.get("findings"))
++        self.assertEqual(state["out_of_scope"], ["EXTRA.md"])
++        self.assertEqual([c["role"] for c in fake.calls].count("developer"), 1)
++
++    def test_tree_run_pauses_at_waiting_for_scope_on_an_out_of_scope_write(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            repo = init_mini_repo(Path(tmp))
++            fake = tree_fake(add_note_and_extra)
++            state = run_tree(repo, fake)
++        self.assertEqual(state["status"], "WAITING_FOR_SCOPE", state.get("findings"))
++        self.assertEqual(state["out_of_scope"], ["EXTRA.md"])
++        self.assertEqual([c["role"] for c in fake.calls].count("developer"), 1)
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/tests/test_build_plugin.py b/tests/test_build_plugin.py
+new file mode 100644
+index 0000000..c6aafb1
+--- /dev/null
++++ b/tests/test_build_plugin.py
+@@ -0,0 +1,260 @@
++"""`tools/build_plugin.py` builds a self-contained `axon-pipeline` Claude Code plugin bundle."""
++
++from __future__ import annotations
++
++import json
++import shutil
++import subprocess
++import sys
++import tempfile
++import unittest
++from pathlib import Path
++
++from tests.support import needs_host
++from tools.build_plugin import AGENT_NAMES, PLUGIN_NAME, SKILL_NAMES, BuildError, build
++
++ROOT = Path(__file__).resolve().parents[1]
++
++LIB = "exports.add = (a, b) => a + b;\n"
++TEST_JS = (
++    "const assert = require('node:assert');\n"
++    "const { add } = require('../lib.js');\n"
++    "assert.strictEqual(add(2, 2), 4);\n"
++)
++CHECK = "require('./tests/add.test.js');\n"
++
++_RUNNER_SCRIPT = """
++import json
++import sys
++from pathlib import Path
++
++lib_dir, repo, runs_root = sys.argv[1], Path(sys.argv[2]), Path(sys.argv[3])
++sys.path.insert(0, lib_dir)
++
++from tools.pipeline import run_pipeline_start
++from tools.runtimes import FakeRuntimeAdapter
++
++tools_file = str(Path(sys.modules["tools"].__file__).resolve())
++if not tools_file.startswith(lib_dir):
++    raise SystemExit(f"imported tools from the wrong place: {tools_file}")
++
++OK = {"passed": True, "summary": "ok", "issues": []}
++
++
++def developer_patches_lib(work, call, resume):
++    current = (work / "lib.js").read_text(encoding="utf-8")
++    (work / "lib.js").write_text(current + "// patched\\n", encoding="utf-8")
++    return {"text": "done"}
++
++
++adapter = FakeRuntimeAdapter(
++    developer_fn=developer_patches_lib, reviewer_outputs=[OK], tester_outputs=[OK]
++)
++state = run_pipeline_start(
++    repo,
++    adapter,
++    goal="Add a comment to lib.js.",
++    lite=True,
++    target="project",
++    runs_root=runs_root,
++)
++print(json.dumps({"status": state["status"], "findings": state.get("findings")}))
++"""
++
++
++def _iter_files(root: Path) -> dict[str, bytes]:
++    return {
++        p.relative_to(root).as_posix(): p.read_bytes() for p in root.rglob("*") if p.is_file()
++    }
++
++
++def _git(repo: Path, *args: str) -> str:
++    return subprocess.run(
++        ["git", *args], cwd=repo, capture_output=True, text=True, check=True
++    ).stdout
++
++
++def _make_git_project(tmp: Path) -> Path:
++    repo = tmp / "project"
++    files = {
++        "lib.js": LIB,
++        "check.js": CHECK,
++        "tests/add.test.js": TEST_JS,
++        ".axon/config.json": json.dumps({"verify": {"commands": ["node check.js"]}}),
++    }
++    for rel, text in files.items():
++        (repo / rel).parent.mkdir(parents=True, exist_ok=True)
++        (repo / rel).write_text(text, encoding="utf-8")
++    _git(repo, "init", "-q", "-b", "main")
++    _git(repo, "config", "user.email", "t@example.com")
++    _git(repo, "config", "user.name", "T")
++    _git(repo, "add", ".")
++    _git(repo, "commit", "-qm", "base")
++    return repo
++
++
++class BuildLayoutTests(unittest.TestCase):
++    def test_build_writes_expected_marketplace_and_plugin_layout(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            dest = Path(tmp) / "bundle"
++            build(dest)
++
++            marketplace = json.loads((dest / ".claude-plugin" / "marketplace.json").read_text())
++            self.assertEqual(marketplace["plugins"][0]["name"], PLUGIN_NAME)
++            self.assertEqual(marketplace["plugins"][0]["source"], f"./plugins/{PLUGIN_NAME}")
++
++            plugin_dir = dest / "plugins" / PLUGIN_NAME
++            plugin_json = json.loads(
++                (plugin_dir / ".claude-plugin" / "plugin.json").read_text()
++            )
++            self.assertEqual(plugin_json["name"], PLUGIN_NAME)
++            self.assertIn("version", plugin_json)
++            self.assertEqual(plugin_json["hooks"], "./hooks/hooks.json")
++
++            for name in AGENT_NAMES:
++                self.assertTrue((plugin_dir / "agents" / name).is_file())
++            for name in SKILL_NAMES:
++                self.assertTrue((plugin_dir / "skills" / name / "SKILL.md").is_file())
++
++            hooks_json = json.loads((plugin_dir / "hooks" / "hooks.json").read_text())
++            command = hooks_json["hooks"]["UserPromptSubmit"][0]["hooks"][0]["command"]
++            self.assertIn("pipeline-autostart.sh", command)
++            self.assertTrue((plugin_dir / "hooks" / "pipeline-autostart.sh").is_file())
++
++            self.assertTrue((plugin_dir / "lib" / "tools" / "pipeline.py").is_file())
++            self.assertTrue(
++                (
++                    plugin_dir
++                    / "lib"
++                    / "pipeline"
++                    / "skills"
++                    / "developer-playbook"
++                    / "SKILL.md"
++                ).is_file()
++            )
++            self.assertEqual(list((plugin_dir / "lib").rglob("__pycache__")), [])
++
++    def test_build_is_deterministic_across_two_fresh_destinations(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            dest_a = Path(tmp) / "a"
++            dest_b = Path(tmp) / "b"
++            build(dest_a)
++            build(dest_b)
++            self.assertEqual(_iter_files(dest_a), _iter_files(dest_b))
++
++    def test_building_twice_into_the_same_destination_is_byte_identical(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            dest = Path(tmp) / "bundle"
++            build(dest)
++            first = _iter_files(dest)
++            build(dest)
++            second = _iter_files(dest)
++            self.assertEqual(first, second)
++
++
++class BuildSafetyTests(unittest.TestCase):
++    def test_a_destination_that_is_itself_a_symlink_is_refused(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            real = Path(tmp) / "real"
++            real.mkdir()
++            link = Path(tmp) / "link"
++            link.symlink_to(real)
++            with self.assertRaises(BuildError):
++                build(link)
++            self.assertEqual(list(real.iterdir()), [])
++
++    def test_a_destination_whose_parent_escapes_through_a_symlink_is_refused(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            outside = Path(tmp) / "outside"
++            outside.mkdir()
++            inside = Path(tmp) / "inside"
++            inside.symlink_to(outside)
++            dest = inside / "bundle"
++            with self.assertRaises(BuildError):
++                build(dest)
++            self.assertEqual(list(outside.iterdir()), [])
++
++    def test_preexisting_contents_escaping_through_a_symlink_are_refused(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            outside = Path(tmp) / "outside"
++            outside.mkdir()
++            dest = Path(tmp) / "bundle"
++            dest.mkdir()
++            (dest / "plugins").symlink_to(outside)
++            with self.assertRaises(BuildError):
++                build(dest)
++            self.assertEqual(list(outside.iterdir()), [])
++
++    def test_a_nested_preexisting_symlink_escaping_dest_is_refused(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            outside = Path(tmp) / "outside"
++            outside.mkdir()
++            dest = Path(tmp) / "bundle"
++            (dest / "plugins" / PLUGIN_NAME).mkdir(parents=True)
++            (dest / "plugins" / PLUGIN_NAME / "lib").symlink_to(outside)
++            with self.assertRaises(BuildError):
++                build(dest)
++            self.assertEqual(list(outside.iterdir()), [])
++            self.assertFalse((dest / "plugins" / PLUGIN_NAME / "agents").exists())
++
++    def test_a_missing_required_source_file_aborts_before_any_write(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            dest = Path(tmp) / "bundle"
++            hook = ROOT / "pipeline" / "hooks" / "pipeline-autostart.sh"
++            backup = Path(tmp) / "pipeline-autostart.sh.bak"
++            shutil.move(str(hook), str(backup))
++            try:
++                with self.assertRaises(BuildError) as ctx:
++                    build(dest)
++                self.assertIn("pipeline-autostart.sh", str(ctx.exception))
++            finally:
++                shutil.move(str(backup), str(hook))
++            self.assertFalse(dest.exists())
++
++    def test_cli_exits_non_zero_and_names_the_missing_file_leaving_nothing_written(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            dest = Path(tmp) / "bundle"
++            agent = ROOT / "pipeline" / "agents" / "pipeline-advisor.md"
++            backup = Path(tmp) / "pipeline-advisor.md.bak"
++            shutil.move(str(agent), str(backup))
++            try:
++                result = subprocess.run(
++                    [sys.executable, str(ROOT / "tools" / "build_plugin.py"), str(dest)],
++                    capture_output=True,
++                    text=True,
++                )
++                self.assertNotEqual(result.returncode, 0)
++                self.assertIn("pipeline-advisor.md", result.stderr)
++            finally:
++                shutil.move(str(backup), str(agent))
++            self.assertFalse(dest.exists())
++
++
++@needs_host
++@unittest.skipUnless(shutil.which("node"), "needs Node")
++class EndToEndStandaloneTests(unittest.TestCase):
++    def test_the_vendored_bundle_alone_runs_a_lite_task_to_done(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            tmp_path = Path(tmp)
++            dest = tmp_path / "bundle"
++            build(dest)
++            lib_dir = dest / "plugins" / PLUGIN_NAME / "lib"
++
++            repo = _make_git_project(tmp_path)
++            runs_root = tmp_path / "runs"
++
++            runner = tmp_path / "runner.py"
++            runner.write_text(_RUNNER_SCRIPT, encoding="utf-8")
++
++            result = subprocess.run(
++                [sys.executable, str(runner), str(lib_dir), str(repo), str(runs_root)],
++                capture_output=True,
++                text=True,
++            )
++            self.assertEqual(result.returncode, 0, result.stderr)
++            payload = json.loads(result.stdout.strip().splitlines()[-1])
++            self.assertEqual(payload["status"], "DONE", payload.get("findings"))
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/tests/test_copilot_kit_install.py b/tests/test_copilot_kit_install.py
+new file mode 100644
+index 0000000..9e500ff
+--- /dev/null
++++ b/tests/test_copilot_kit_install.py
+@@ -0,0 +1,254 @@
++"""`tools/build_plugin.py install_copilot_kit` installs the kit straight into a target project."""
++
++from __future__ import annotations
++
++import json
++import shutil
++import subprocess
++import sys
++import tempfile
++import unittest
++from pathlib import Path
++
++from tests.support import needs_host
++from tools.build_plugin import (
++    AGENT_NAMES,
++    COPILOT_KIT_DIR,
++    SKILL_NAMES,
++    BuildError,
++    install_copilot_kit,
++)
++
++ROOT = Path(__file__).resolve().parents[1]
++
++LIB = "exports.add = (a, b) => a + b;\n"
++TEST_JS = (
++    "const assert = require('node:assert');\n"
++    "const { add } = require('../lib.js');\n"
++    "assert.strictEqual(add(2, 2), 4);\n"
++)
++CHECK = "require('./tests/add.test.js');\n"
++
++_RUNNER_SCRIPT = """
++import json
++import sys
++from pathlib import Path
++
++lib_dir, repo, runs_root = sys.argv[1], Path(sys.argv[2]), Path(sys.argv[3])
++sys.path.insert(0, lib_dir)
++
++from tools.pipeline import run_pipeline_start
++from tools.runtimes import FakeRuntimeAdapter
++
++tools_file = str(Path(sys.modules["tools"].__file__).resolve())
++if not tools_file.startswith(lib_dir):
++    raise SystemExit(f"imported tools from the wrong place: {tools_file}")
++
++OK = {"passed": True, "summary": "ok", "issues": []}
++
++
++def developer_patches_lib(work, call, resume):
++    current = (work / "lib.js").read_text(encoding="utf-8")
++    (work / "lib.js").write_text(current + "// patched\\n", encoding="utf-8")
++    return {"text": "done"}
++
++
++adapter = FakeRuntimeAdapter(
++    developer_fn=developer_patches_lib, reviewer_outputs=[OK], tester_outputs=[OK]
++)
++state = run_pipeline_start(
++    repo,
++    adapter,
++    goal="Add a comment to lib.js.",
++    lite=True,
++    target="project",
++    runs_root=runs_root,
++)
++print(json.dumps({"status": state["status"], "findings": state.get("findings")}))
++"""
++
++
++def _git(repo: Path, *args: str) -> str:
++    return subprocess.run(
++        ["git", *args], cwd=repo, capture_output=True, text=True, check=True
++    ).stdout
++
++
++def _make_git_project(tmp: Path) -> Path:
++    repo = tmp / "project"
++    files = {
++        "lib.js": LIB,
++        "check.js": CHECK,
++        "tests/add.test.js": TEST_JS,
++        ".axon/config.json": json.dumps({"verify": {"commands": ["node check.js"]}}),
++        ".gitignore": "__pycache__/\n",
++    }
++    for rel, text in files.items():
++        (repo / rel).parent.mkdir(parents=True, exist_ok=True)
++        (repo / rel).write_text(text, encoding="utf-8")
++    _git(repo, "init", "-q", "-b", "main")
++    _git(repo, "config", "user.email", "t@example.com")
++    _git(repo, "config", "user.name", "T")
++    _git(repo, "add", ".")
++    _git(repo, "commit", "-qm", "base")
++    return repo
++
++
++class CopilotKitLayoutTests(unittest.TestCase):
++    def test_install_writes_expected_github_layout(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            target = Path(tmp) / "project"
++            target.mkdir()
++            install_copilot_kit(target)
++
++            for name in AGENT_NAMES:
++                agent_path = target / ".github" / "agents" / f"{Path(name).stem}.agent.md"
++                self.assertTrue(agent_path.is_file())
++
++            for name in SKILL_NAMES:
++                self.assertTrue((target / ".github" / "skills" / name / "SKILL.md").is_file())
++
++            lib_dir = target / COPILOT_KIT_DIR / "lib"
++            self.assertTrue((lib_dir / "tools" / "pipeline.py").is_file())
++            self.assertTrue(
++                (lib_dir / "pipeline" / "skills" / "developer-playbook" / "SKILL.md").is_file()
++            )
++            self.assertEqual(list(lib_dir.rglob("__pycache__")), [])
++
++            # No Claude Code plugin manifest of any kind is written.
++            self.assertFalse((target / ".claude-plugin").exists())
++
++    def test_agent_files_are_rendered_copilot_shaped_not_claude_shaped(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            target = Path(tmp) / "project"
++            target.mkdir()
++            install_copilot_kit(target)
++
++            developer_agent = (
++                target / ".github" / "agents" / "pipeline-developer.agent.md"
++            ).read_text(encoding="utf-8")
++            self.assertIn("strict-tools-list: true", developer_agent)
++            self.assertNotIn("disallowedTools:", developer_agent)
++            self.assertNotIn("copilot_tools:", developer_agent)
++
++    def test_install_is_deterministic_across_two_fresh_targets(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            target_a = Path(tmp) / "a"
++            target_b = Path(tmp) / "b"
++            target_a.mkdir()
++            target_b.mkdir()
++            install_copilot_kit(target_a)
++            install_copilot_kit(target_b)
++            files_a = {
++                p.relative_to(target_a).as_posix(): p.read_bytes()
++                for p in (target_a / ".github").rglob("*")
++                if p.is_file()
++            }
++            files_b = {
++                p.relative_to(target_b).as_posix(): p.read_bytes()
++                for p in (target_b / ".github").rglob("*")
++                if p.is_file()
++            }
++            self.assertEqual(files_a, files_b)
++
++
++class CopilotKitSafetyTests(unittest.TestCase):
++    def test_an_escaping_symlink_at_github_is_refused_before_any_write(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            outside = Path(tmp) / "outside"
++            outside.mkdir()
++            target = Path(tmp) / "project"
++            target.mkdir()
++            (target / ".github").symlink_to(outside)
++
++            with self.assertRaises(BuildError):
++                install_copilot_kit(target)
++
++            self.assertEqual(list(outside.iterdir()), [])
++
++    def test_an_escaping_symlink_nested_under_github_is_refused_before_any_write(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            outside = Path(tmp) / "outside"
++            outside.mkdir()
++            target = Path(tmp) / "project"
++            (target / ".github").mkdir(parents=True)
++            (target / ".github" / "agents").symlink_to(outside)
++
++            with self.assertRaises(BuildError):
++                install_copilot_kit(target)
++
++            self.assertEqual(list(outside.iterdir()), [])
++            self.assertFalse((target / ".github" / "skills").exists())
++
++    def test_a_missing_required_source_file_aborts_before_any_write(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            target = Path(tmp) / "project"
++            target.mkdir()
++            agent = ROOT / "pipeline" / "agents" / "pipeline-advisor.md"
++            backup = Path(tmp) / "pipeline-advisor.md.bak"
++            shutil.move(str(agent), str(backup))
++            try:
++                with self.assertRaises(BuildError) as ctx:
++                    install_copilot_kit(target)
++                self.assertIn("pipeline-advisor.md", str(ctx.exception))
++            finally:
++                shutil.move(str(backup), str(agent))
++            self.assertFalse((target / ".github").exists())
++
++    def test_cli_runtime_copilot_exits_non_zero_and_names_missing_file(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            target = Path(tmp) / "project"
++            target.mkdir()
++            agent = ROOT / "pipeline" / "agents" / "pipeline-advisor.md"
++            backup = Path(tmp) / "pipeline-advisor.md.bak"
++            shutil.move(str(agent), str(backup))
++            try:
++                result = subprocess.run(
++                    [
++                        sys.executable,
++                        str(ROOT / "tools" / "build_plugin.py"),
++                        "--runtime",
++                        "copilot",
++                        "--target-project",
++                        str(target),
++                    ],
++                    capture_output=True,
++                    text=True,
++                )
++                self.assertNotEqual(result.returncode, 0)
++                self.assertIn("pipeline-advisor.md", result.stderr)
++            finally:
++                shutil.move(str(backup), str(agent))
++            self.assertFalse((target / ".github").exists())
++
++
++@needs_host
++@unittest.skipUnless(shutil.which("node"), "needs Node")
++class CopilotKitEndToEndTests(unittest.TestCase):
++    def test_the_installed_kit_alone_runs_a_lite_task_to_done(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            tmp_path = Path(tmp)
++            repo = _make_git_project(tmp_path)
++            install_copilot_kit(repo)
++            lib_dir = repo / COPILOT_KIT_DIR / "lib"
++            # A real install is committed into the target project, the same as any other
++            # project file; the lite run below requires a clean working tree to start.
++            _git(repo, "add", ".")
++            _git(repo, "commit", "-qm", "install axon-pipeline copilot kit")
++
++            runs_root = tmp_path / "runs"
++            runner = tmp_path / "runner.py"
++            runner.write_text(_RUNNER_SCRIPT, encoding="utf-8")
++
++            result = subprocess.run(
++                [sys.executable, str(runner), str(lib_dir), str(repo), str(runs_root)],
++                capture_output=True,
++                text=True,
++            )
++            self.assertEqual(result.returncode, 0, result.stderr)
++            payload = json.loads(result.stdout.strip().splitlines()[-1])
++            self.assertEqual(payload["status"], "DONE", payload.get("findings"))
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/tests/test_copilot_preflight.py b/tests/test_copilot_preflight.py
+new file mode 100644
+index 0000000..4b30cb7
+--- /dev/null
++++ b/tests/test_copilot_preflight.py
+@@ -0,0 +1,72 @@
++"""`--runtime copilot` must fail fast, before any session starts, if Copilot CLI isn't ready."""
++
++from __future__ import annotations
++
++import contextlib
++import io
++import os
++import sys
++import unittest
++from unittest import mock
++
++from tools import pipeline
++
++READY_ENV = {"COPILOT_GITHUB_TOKEN": "a-token"}
++
++
++class _BuildAdapterCalled(Exception):
++    """Sentinel raised by a stubbed build_adapter so tests can assert it was reached."""
++
++
++def _run_main(argv: list[str], env: dict[str, str]) -> tuple[Exception | None, str]:
++    out, err = io.StringIO(), io.StringIO()
++    build_adapter = mock.Mock(side_effect=_BuildAdapterCalled)
++    with mock.patch.object(pipeline, "build_adapter", build_adapter), mock.patch.object(
++        sys, "argv", ["tools/pipeline.py", *argv]
++    ), mock.patch.dict(os.environ, env, clear=True), contextlib.redirect_stdout(
++        out
++    ), contextlib.redirect_stderr(err):
++        try:
++            pipeline.main()
++        except (SystemExit, _BuildAdapterCalled) as exc:
++            return exc, out.getvalue() + err.getvalue()
++    return None, out.getvalue() + err.getvalue()
++
++
++class CopilotPreflightTests(unittest.TestCase):
++    def test_missing_copilot_on_path_exits_before_any_session(self) -> None:
++        with mock.patch("shutil.which", return_value=None):
++            exc, text = _run_main(["--runtime", "copilot", "--quick"], READY_ENV)
++        self.assertIsInstance(exc, SystemExit)
++        self.assertEqual(exc.code, 1)
++        self.assertIn("Copilot CLI not found", text)
++
++    def test_missing_token_exits_before_any_session(self) -> None:
++        with mock.patch("shutil.which", return_value="/usr/local/bin/copilot"):
++            exc, text = _run_main(["--runtime", "copilot", "--quick"], {})
++        self.assertIsInstance(exc, SystemExit)
++        self.assertEqual(exc.code, 1)
++        self.assertIn("COPILOT_GITHUB_TOKEN", text)
++
++    def test_whitespace_only_token_treated_as_unset(self) -> None:
++        with mock.patch("shutil.which", return_value="/usr/local/bin/copilot"):
++            exc, text = _run_main(
++                ["--runtime", "copilot", "--quick"], {"COPILOT_GITHUB_TOKEN": "   "}
++            )
++        self.assertIsInstance(exc, SystemExit)
++        self.assertEqual(exc.code, 1)
++        self.assertIn("COPILOT_GITHUB_TOKEN", text)
++
++    def test_ready_copilot_proceeds_to_build_adapter_unchanged(self) -> None:
++        with mock.patch("shutil.which", return_value="/usr/local/bin/copilot"):
++            exc, _text = _run_main(["--runtime", "copilot", "--quick"], READY_ENV)
++        self.assertIsInstance(exc, _BuildAdapterCalled)
++
++    def test_claude_runtime_never_triggers_the_copilot_check(self) -> None:
++        with mock.patch("shutil.which", return_value=None):
++            exc, _text = _run_main(["--runtime", "claude", "--quick"], {})
++        self.assertIsInstance(exc, _BuildAdapterCalled)
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/tests/test_copilot_runbook_doc.py b/tests/test_copilot_runbook_doc.py
+new file mode 100644
+index 0000000..26b8b03
+--- /dev/null
++++ b/tests/test_copilot_runbook_doc.py
+@@ -0,0 +1,78 @@
++"""Unit tests locking in the person-required Copilot/VS Code runbook in section 8."""
++
++from __future__ import annotations
++
++import re
++import unittest
++from pathlib import Path
++
++ROOT = Path(__file__).resolve().parents[1]
++PLAN_MD = ROOT / "docs" / "04-pipeline-plan.md"
++
++
++def _section_8(text: str) -> str:
++    start = text.index("## 8. Setup & manual steps status")
++    end = text.index("## 9. Decisions")
++    return text[start:end]
++
++
++class CopilotRunbookDocTests(unittest.TestCase):
++    def test_lists_ordered_steps_for_login_token_and_live_run(self) -> None:
++        section = _section_8(PLAN_MD.read_text(encoding="utf-8"))
++        self.assertIn("copilot", section)
++        self.assertIn("/login", section)
++        self.assertIn("COPILOT_GITHUB_TOKEN", section)
++        self.assertIn("--runtime copilot", section)
++
++    def test_lists_plugin_kit_try_in_separate_project(self) -> None:
++        section = _section_8(PLAN_MD.read_text(encoding="utf-8"))
++        self.assertIn("tools/build_plugin.py", section)
++        self.assertIn("separate", section.lower())
++
++    def test_lists_vs_code_and_vs_code_insiders_as_distinct_steps(self) -> None:
++        section = _section_8(PLAN_MD.read_text(encoding="utf-8"))
++        self.assertIn("**VS Code**", section)
++        self.assertIn("**VS Code Insiders**", section)
++        vs_code_index = section.index("**VS Code**")
++        insiders_index = section.index("**VS Code Insiders**")
++        self.assertLess(vs_code_index, insiders_index)
++        # The Insiders step must be its own explicit instruction, not a
++        # one-line "same as VS Code" dismissal.
++        insiders_step = section[insiders_index : insiders_index + 400]
++        self.assertIn("/pipeline", insiders_step)
++        self.assertNotIn("same as VS Code", insiders_step)
++
++    def test_progress_tracker_rows_reference_checklist_without_claiming_success(
++        self,
++    ) -> None:
++        text = PLAN_MD.read_text(encoding="utf-8")
++        row_9 = next(
++            line for line in text.splitlines() if line.startswith("| 9 |")
++        )
++        row_10 = next(
++            line for line in text.splitlines() if line.startswith("| 10 |")
++        )
++        self.assertIn("section 8", row_9)
++        self.assertIn("section 8", row_10)
++        for row in (row_9, row_10):
++            self.assertIn("❌", row)
++            self.assertNotIn("✅", row)
++            self.assertFalse(
++                re.search(r"\bDONE\b", row, re.IGNORECASE),
++                msg=f"row claims completion: {row}",
++            )
++
++    def test_no_instruction_to_commit_the_token(self) -> None:
++        section = _section_8(PLAN_MD.read_text(encoding="utf-8"))
++        token_index = section.index("COPILOT_GITHUB_TOKEN")
++        nearby = section[max(0, token_index - 400) : token_index + 400]
++        # Only the explicit "do not commit" warning may mention committing;
++        # there must be no affirmative instruction to store/commit the token.
++        self.assertIn("never write it to a file that gets committed", nearby)
++        self.assertNotIn("git add", nearby.lower())
++        self.assertIn("export", nearby)
++        self.assertIn("shell", nearby.lower())
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/tests/test_notify.py b/tests/test_notify.py
+new file mode 100644
+index 0000000..70dd027
+--- /dev/null
++++ b/tests/test_notify.py
+@@ -0,0 +1,218 @@
++"""A desktop ping fires exactly once whenever main() reaches DONE, STOPPED or a pause."""
++
++from __future__ import annotations
++
++import contextlib
++import io
++import subprocess
++import sys
++import tempfile
++import unittest
++from pathlib import Path
++from typing import Any
++from unittest import mock
++
++from tests.test_report_miss import note_dev
++from tests.test_self_change import small_repo
++from tools import pipeline
++from tools.runtimes import FakeRuntimeAdapter
++
++OK = {"passed": True, "summary": "ok", "issues": []}
++
++NOTE_TREE_PLAN = {
++    "title": "Add a note",
++    "requirement": "Add a note.",
++    "features": [
++        {
++            "name": "Add a note",
++            "stories": [
++                {
++                    "name": "Add a note",
++                    "acceptance_criteria": ["tools/note.py carries the note."],
++                    "tasks": [
++                        {
++                            "title": "Add a note",
++                            "goal": "Add a note.",
++                            "acceptance_criteria": ["tools/note.py carries the note."],
++                            "ui_check_required": False,
++                            "scope_paths": ["tools/note.py"],
++                            "expected_test_changes": [],
++                            "assumptions": [],
++                            "plan_steps": ["Add the note."],
++                            "order": 1,
++                        }
++                    ],
++                }
++            ],
++        }
++    ],
++}
++
++
++def protected_dev(work: Path, call: int, resume: bool) -> dict[str, Any]:
++    (work / "conftest.py").write_text("X = 1\n", encoding="utf-8")
++    return {"text": "done"}
++
++
++def _run_main(repo: Path, fake: FakeRuntimeAdapter, argv: list[str]) -> tuple[int, str]:
++    out = io.StringIO()
++    with mock.patch.object(pipeline, "ROOT", repo), mock.patch.object(
++        pipeline, "build_adapter", lambda *a, **k: fake
++    ), mock.patch.object(sys, "argv", ["tools/pipeline.py", *argv]), contextlib.redirect_stdout(
++        out
++    ), contextlib.redirect_stderr(io.StringIO()):
++        code = pipeline.main()
++    return code, out.getvalue()
++
++
++def _run_id_from(printed: str) -> str:
++    for line in printed.splitlines():
++        if line.startswith("Run ID:"):
++            return line.split(":", 1)[1].strip()
++    raise AssertionError(f"no 'Run ID:' line found in:\n{printed}")
++
++
++class NotifyDesktopHelperTests(unittest.TestCase):
++    def test_fires_osascript_naming_run_id_and_status_when_available(self) -> None:
++        with mock.patch.object(
++            pipeline.shutil, "which", return_value="/usr/bin/osascript"
++        ), mock.patch.object(pipeline.subprocess, "run") as run:
++            pipeline._notify_desktop("run-123", "DONE")
++        run.assert_called_once()
++        cmd = run.call_args.args[0]
++        self.assertEqual(cmd[0], "osascript")
++        self.assertIn("run-123", cmd[2])
++        self.assertIn("DONE", cmd[2])
++        self.assertFalse(run.call_args.kwargs.get("check", True))
++
++    def test_does_nothing_without_osascript_on_path(self) -> None:
++        with mock.patch.object(
++            pipeline.shutil, "which", return_value=None
++        ), mock.patch.object(pipeline.subprocess, "run") as run:
++            pipeline._notify_desktop("run-123", "STOPPED")
++        run.assert_not_called()
++
++    def test_swallows_a_raising_osascript_call(self) -> None:
++        with mock.patch.object(
++            pipeline.shutil, "which", return_value="/usr/bin/osascript"
++        ), mock.patch.object(
++            pipeline.subprocess, "run", side_effect=subprocess.TimeoutExpired("osascript", 5)
++        ):
++            pipeline._notify_desktop("run-123", "WAITING_FOR_GO")  # must not raise
++
++
++class MainNotifiesOncePerOutcomeTests(unittest.TestCase):
++    def test_notifies_once_for_done(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            repo = small_repo(tmp)
++            fake = FakeRuntimeAdapter(
++                developer_fn=note_dev, reviewer_outputs=[OK], tester_outputs=[OK]
++            )
++            with mock.patch.object(pipeline, "_notify_desktop") as notify:
++                code, printed = _run_main(
++                    repo, fake, ["--goal", "Add a note.", "--target", "repo"]
++                )
++            run_id = _run_id_from(printed)
++            self.assertEqual(code, 0)
++            notify.assert_called_once_with(run_id, "DONE")
++
++    def test_notifies_once_for_stopped(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            repo = small_repo(tmp)
++            fake = FakeRuntimeAdapter(developer_fn=protected_dev)
++            with mock.patch.object(pipeline, "_notify_desktop") as notify:
++                code, printed = _run_main(
++                    repo, fake, ["--goal", "Touch a protected file.", "--target", "repo"]
++                )
++            run_id = _run_id_from(printed)
++            self.assertEqual(code, 1)
++            notify.assert_called_once_with(run_id, "STOPPED")
++
++    def test_notifies_once_for_a_waiting_for_go_pause(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            repo = small_repo(tmp)
++            fake = FakeRuntimeAdapter(
++                planner_outputs=[NOTE_TREE_PLAN],
++                analyzer_outputs=[{"approved": True, "blockers": [], "notes": []}],
++            )
++            with mock.patch.object(pipeline, "_notify_desktop") as notify:
++                code, printed = _run_main(
++                    repo, fake, ["--full", "--goal", "note", "--target", "repo"]
++                )
++            run_id = _run_id_from(printed)
++            self.assertEqual(code, 0)
++            notify.assert_called_once_with(run_id, "WAITING_FOR_GO")
++
++
++class MissingOrFailingOsascriptNeverChangesTheOutcomeTests(unittest.TestCase):
++    """`subprocess.run` is wrapped, not replaced, so the run's own git/file calls still work."""
++
++    def test_a_machine_with_no_osascript_still_reaches_done_with_no_notify_attempt(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            repo = small_repo(tmp)
++            fake = FakeRuntimeAdapter(
++                developer_fn=note_dev, reviewer_outputs=[OK], tester_outputs=[OK]
++            )
++            real_run = subprocess.run
++            calls: list[list[str]] = []
++
++            def spy(cmd: list[str], *args: Any, **kwargs: Any) -> Any:
++                calls.append(cmd)
++                return real_run(cmd, *args, **kwargs)
++
++            with mock.patch.object(
++                pipeline.shutil, "which", return_value=None
++            ), mock.patch.object(pipeline.subprocess, "run", side_effect=spy):
++                code, printed = _run_main(
++                    repo, fake, ["--goal", "Add a note.", "--target", "repo"]
++                )
++            self.assertEqual(code, 0)
++            self.assertIn("Status:  DONE", printed)
++            self.assertTrue(all(cmd[0] != "osascript" for cmd in calls))
++
++    def test_osascript_raising_does_not_change_the_runs_own_stopped_outcome_or_exit_code(
++        self,
++    ) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            repo = small_repo(tmp)
++            fake = FakeRuntimeAdapter(developer_fn=protected_dev)
++            real_run = subprocess.run
++
++            def raise_only_for_osascript(cmd: list[str], *args: Any, **kwargs: Any) -> Any:
++                if cmd[0] == "osascript":
++                    raise OSError("no display")
++                return real_run(cmd, *args, **kwargs)
++
++            with mock.patch.object(
++                pipeline.shutil, "which", return_value="/usr/bin/osascript"
++            ), mock.patch.object(
++                pipeline.subprocess, "run", side_effect=raise_only_for_osascript
++            ):
++                code, printed = _run_main(
++                    repo, fake, ["--goal", "Touch a protected file.", "--target", "repo"]
++                )
++            self.assertEqual(code, 1)
++            self.assertIn("Status:  STOPPED", printed)
++
++
++class InterruptedBeforeAPauseOrEndNeverNotifiesTests(unittest.TestCase):
++    def test_a_keyboardinterrupt_mid_run_fires_no_notification(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            repo = small_repo(tmp)
++            fake = FakeRuntimeAdapter(developer_fn=note_dev)
++            with mock.patch.object(pipeline, "ROOT", repo), mock.patch.object(
++                pipeline, "build_adapter", lambda *a, **k: fake
++            ), mock.patch.object(
++                pipeline, "run_pipeline_start", side_effect=KeyboardInterrupt
++            ), mock.patch.object(pipeline, "_notify_desktop") as notify, mock.patch.object(
++                sys, "argv", ["tools/pipeline.py", "--goal", "Add a note.", "--target", "repo"]
++            ), contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(
++                io.StringIO()
++            ):
++                with self.assertRaises(KeyboardInterrupt):
++                    pipeline.main()
++            notify.assert_not_called()
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/tests/test_pipeline_skill_docs.py b/tests/test_pipeline_skill_docs.py
+index 860310d..ca70c52 100644
+--- a/tests/test_pipeline_skill_docs.py
++++ b/tests/test_pipeline_skill_docs.py
+@@ -17,6 +17,12 @@ class PipelineSkillDocsTests(unittest.TestCase):
+         self.assertIn("repo", text)
+         self.assertIn("tools/pipeline.py --target repo", text)
+ 
++    def test_documents_automatic_rule_proposal(self) -> None:
++        text = SKILL_MD.read_text(encoding="utf-8")
++        self.assertIn("proposed automatically", text)
++        self.assertIn("stops, needed a fix, or had its scope hand-extended", text)
++        self.assertIn("--report-miss", text)
++
+ 
+ if __name__ == "__main__":
+     unittest.main()
+diff --git a/tests/test_project_limits.py b/tests/test_project_limits.py
+index 3c3cb63..b8f8295 100644
+--- a/tests/test_project_limits.py
++++ b/tests/test_project_limits.py
+@@ -35,8 +35,8 @@ class PersonaTests(unittest.TestCase):
+ 
+ class LimitTests(unittest.TestCase):
+     def test_planned_runs_get_room_to_finish_and_lite_runs_stay_cheap(self) -> None:
+-        self.assertEqual(default_limits(planned=True), (3.0, 10.0))
+-        self.assertEqual(default_limits(planned=False), (0.80, 5.0))
++        self.assertEqual(default_limits(planned=True), (3.0, None))
++        self.assertEqual(default_limits(planned=False), (0.80, None))
+         self.assertEqual(ClaudeAdapter(project_root=ROOT).timeout_sec, 900.0)
+ 
+     def test_a_stopped_session_keeps_what_it_cost(self) -> None:
+diff --git a/tests/test_runtimes.py b/tests/test_runtimes.py
+index 95d5a9e..24bf9f1 100644
+--- a/tests/test_runtimes.py
++++ b/tests/test_runtimes.py
+@@ -2,11 +2,20 @@
+ 
+ from __future__ import annotations
+ 
++import json
++import subprocess
+ import tempfile
+ import unittest
+ from pathlib import Path
+-
+-from tools.runtimes import ClaudeAdapter, CopilotAdapter
++from unittest.mock import patch
++
++from tools.runtimes import (
++    ClaudeAdapter,
++    CopilotAdapter,
++    InfraError,
++    RuntimeStoppedError,
++    SessionBudgetExceeded,
++)
+ from tools.schemas import (
+     CHECKER_SCHEMA,
+     SchemaValidationError,
+@@ -18,6 +27,12 @@ from tools.schemas import (
+ ROOT = Path(__file__).resolve().parents[1]
+ 
+ 
++def _fake_proc(
++    stdout: str = "", stderr: str = "", returncode: int = 0
++) -> subprocess.CompletedProcess[str]:
++    return subprocess.CompletedProcess(["fake"], returncode, stdout, stderr)
++
++
+ class SchemaAndRuntimeAdapterTests(unittest.TestCase):
+     def test_checker_schema_rejects_unknown_issue_kind(self) -> None:
+         valid = {
+@@ -119,6 +134,83 @@ class SchemaAndRuntimeAdapterTests(unittest.TestCase):
+             self.assertIn("--deny-tool", cmd)
+             self.assertEqual(usage_file.parent, meta_dir)
+ 
++    def test_claude_adapter_raises_session_budget_exceeded_with_cost(self) -> None:
++        envelope = {"subtype": "error_max_budget_usd", "total_cost_usd": 0.81}
++        with tempfile.TemporaryDirectory() as tmp:
++            work_dir = Path(tmp) / "work"
++            work_dir.mkdir()
++            meta_dir = Path(tmp) / "meta"
++            adapter = ClaudeAdapter(project_root=ROOT, model="claude-sonnet-5", budget_usd=0.50)
++            with patch(
++                "tools.runtimes.run_sandboxed",
++                return_value=_fake_proc(stdout=json.dumps(envelope)),
++            ):
++                with self.assertRaises(SessionBudgetExceeded) as ctx:
++                    adapter.run_role(
++                        role="developer", prompt="x", work_dir=work_dir, session_meta_dir=meta_dir
++                    )
++            self.assertIsInstance(ctx.exception, RuntimeStoppedError)
++            self.assertEqual(ctx.exception.cost_usd, 0.81)
++
++    def test_claude_adapter_unrelated_error_stays_infra_error(self) -> None:
++        envelope = {"is_error": True, "result": "rate limit exceeded", "total_cost_usd": 0.05}
++        with tempfile.TemporaryDirectory() as tmp:
++            work_dir = Path(tmp) / "work"
++            work_dir.mkdir()
++            meta_dir = Path(tmp) / "meta"
++            adapter = ClaudeAdapter(project_root=ROOT, model="claude-sonnet-5", budget_usd=0.50)
++            with patch(
++                "tools.runtimes.run_sandboxed",
++                return_value=_fake_proc(stdout=json.dumps(envelope)),
++            ):
++                with self.assertRaises(InfraError) as ctx:
++                    adapter.run_role(
++                        role="developer", prompt="x", work_dir=work_dir, session_meta_dir=meta_dir
++                    )
++            self.assertIsInstance(ctx.exception, RuntimeStoppedError)
++            self.assertNotIsInstance(ctx.exception, SessionBudgetExceeded)
++
++    def test_copilot_adapter_raises_session_budget_exceeded_on_credit_cap(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            work_dir = Path(tmp) / "work"
++            work_dir.mkdir()
++            meta_dir = Path(tmp) / "meta"
++            adapter = CopilotAdapter(project_root=ROOT, model="claude-sonnet-4.5", max_credits=30)
++
++            def _run_sandboxed(**kwargs: object) -> subprocess.CompletedProcess[str]:
++                cmd = kwargs["cmd"]
++                usage_file = Path(cmd[cmd.index("--usage-output-file") + 1])
++                usage_file.write_text(
++                    json.dumps({"totalPremiumRequestCost": 1.23}), encoding="utf-8"
++                )
++                return _fake_proc(
++                    stderr="Error: --max-ai-credits limit of 30 reached", returncode=1
++                )
++
++            with patch("tools.runtimes.run_sandboxed", side_effect=_run_sandboxed):
++                with self.assertRaises(SessionBudgetExceeded) as ctx:
++                    adapter.run_role(
++                        role="developer", prompt="x", work_dir=work_dir, session_meta_dir=meta_dir
++                    )
++            self.assertIsInstance(ctx.exception, RuntimeStoppedError)
++            self.assertEqual(ctx.exception.cost_usd, 1.23)
++
++    def test_copilot_adapter_ordinary_error_stays_plain_runtime_stopped_error(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            work_dir = Path(tmp) / "work"
++            work_dir.mkdir()
++            meta_dir = Path(tmp) / "meta"
++            adapter = CopilotAdapter(project_root=ROOT, model="claude-sonnet-4.5", max_credits=30)
++            with patch(
++                "tools.runtimes.run_sandboxed",
++                return_value=_fake_proc(stderr="Error: something went wrong", returncode=1),
++            ):
++                with self.assertRaises(RuntimeStoppedError) as ctx:
++                    adapter.run_role(
++                        role="developer", prompt="x", work_dir=work_dir, session_meta_dir=meta_dir
++                    )
++            self.assertNotIsInstance(ctx.exception, SessionBudgetExceeded)
++
+ 
+ if __name__ == "__main__":
+     unittest.main()
+diff --git a/tests/test_spend_cap_resume.py b/tests/test_spend_cap_resume.py
+new file mode 100644
+index 0000000..a3d02ae
+--- /dev/null
++++ b/tests/test_spend_cap_resume.py
+@@ -0,0 +1,141 @@
++"""A session hitting its own budget cap auto-resumes; the total-spend cap is opt-in only."""
++
++from __future__ import annotations
++
++import contextlib
++import io
++import sys
++import tempfile
++import unittest
++from pathlib import Path
++from typing import Any
++from unittest import mock
++
++from tests.test_pipeline import init_mini_repo
++from tests.test_pipeline_progress import PLAN, add_note
++from tools import pipeline
++from tools.pipeline import MAX_BUDGET_RESUMES, run_pipeline_start
++from tools.runtimes import FakeRuntimeAdapter, SessionBudgetExceeded
++
++OK = {"passed": True, "summary": "ok", "issues": []}
++
++
++class CostlyFakeRuntimeAdapter(FakeRuntimeAdapter):
++    """A FakeRuntimeAdapter whose every successful call reports a fixed, configurable cost."""
++
++    def __init__(self, cost_usd: float, **kwargs: Any) -> None:
++        super().__init__(**kwargs)
++        self._cost_usd = cost_usd
++
++    def run_role(self, **kwargs: Any) -> Any:
++        res = super().run_role(**kwargs)
++        res.cost_usd = self._cost_usd
++        return res
++
++
++def raise_once_then_add_note(work: Path, call: int, resume: bool) -> dict[str, Any]:
++    if call == 1:
++        error = SessionBudgetExceeded("agent_error (developer): error_max_budget_usd")
++        error.cost_usd = 0.4
++        raise error
++    return add_note(work, call, resume)
++
++
++def always_raises(work: Path, call: int, resume: bool) -> dict[str, Any]:
++    add_note(work, call, resume)
++    error = SessionBudgetExceeded("agent_error (developer): error_max_budget_usd")
++    error.cost_usd = 0.1
++    raise error
++
++
++class AutoResumeOnBudgetCapTests(unittest.TestCase):
++    def test_a_session_that_hits_its_cap_once_resumes_and_the_run_finishes(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stderr(io.StringIO()):
++            repo = init_mini_repo(Path(tmp))
++            fake = FakeRuntimeAdapter(
++                developer_fn=raise_once_then_add_note,
++                reviewer_outputs=[OK],
++                tester_outputs=[OK],
++            )
++            state = run_pipeline_start(repo_root=repo, adapter=fake, goal="note", lite=True)
++            self.assertEqual(state["status"], "DONE", state.get("findings"))
++            self.assertEqual([c["role"] for c in fake.calls].count("developer"), 2)
++            # the failed session's spend (0.4) plus the successful dev/reviewer/tester calls
++            self.assertAlmostEqual(state["total_cost_usd"], 0.4 + 0.01 * 3)
++
++    def test_a_session_stuck_past_max_budget_resumes_still_stops_with_partial_work(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stderr(io.StringIO()):
++            repo = init_mini_repo(Path(tmp))
++            fake = FakeRuntimeAdapter(developer_fn=always_raises)
++            state = run_pipeline_start(repo_root=repo, adapter=fake, goal="note", lite=True)
++            self.assertEqual(state["status"], "STOPPED")
++            self.assertEqual(
++                [c["role"] for c in fake.calls].count("developer"), MAX_BUDGET_RESUMES + 1
++            )
++            patch = repo / "pipeline-runs" / "developer" / state["run_id"] / "diff.patch"
++            self.assertIn("# note", patch.read_text(encoding="utf-8"))
++
++
++class TaskSpendCapOptInTests(unittest.TestCase):
++    def test_no_explicit_cap_never_stops_on_total_spend(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stderr(io.StringIO()):
++            repo = init_mini_repo(Path(tmp))
++            fake = CostlyFakeRuntimeAdapter(
++                cost_usd=50.0, developer_fn=add_note, reviewer_outputs=[OK], tester_outputs=[OK]
++            )
++            state = run_pipeline_start(repo_root=repo, adapter=fake, goal="note", lite=True)
++            self.assertEqual(state["status"], "DONE", state.get("findings"))
++            self.assertGreater(state["total_cost_usd"], 100.0)
++
++    def test_an_explicit_cap_stops_a_run_even_though_each_call_stays_under_its_own_cap(
++        self,
++    ) -> None:
++        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stderr(io.StringIO()):
++            repo = init_mini_repo(Path(tmp))
++            fake = CostlyFakeRuntimeAdapter(
++                cost_usd=1.0, developer_fn=add_note, reviewer_outputs=[OK], tester_outputs=[OK]
++            )
++            state = run_pipeline_start(
++                repo_root=repo, adapter=fake, goal="note", lite=True, max_task_usd=1.5
++            )
++            self.assertEqual(state["status"], "STOPPED")
++            self.assertIn("task_budget_exceeded", state["stop_reason"])
++
++
++class MainGoSummaryTests(unittest.TestCase):
++    def _run_main(
++        self, repo: Path, fake: FakeRuntimeAdapter, extra_argv: list[str]
++    ) -> tuple[int, str]:
++        argv = ["tools/pipeline.py", "--full", "--goal", "note", *extra_argv]
++        out = io.StringIO()
++        with mock.patch.object(pipeline, "ROOT", repo), mock.patch.object(
++            pipeline, "build_adapter", lambda *a, **k: fake
++        ), mock.patch.object(sys, "argv", argv), contextlib.redirect_stdout(
++            out
++        ), contextlib.redirect_stderr(io.StringIO()):
++            code = pipeline.main()
++        return code, out.getvalue()
++
++    def _tree_adapter(self) -> FakeRuntimeAdapter:
++        return FakeRuntimeAdapter(
++            planner_outputs=[PLAN],
++            analyzer_outputs=[{"approved": True, "blockers": [], "notes": []}],
++        )
++
++    def test_a_full_run_with_no_explicit_cap_prints_no_cap_set(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            repo = init_mini_repo(Path(tmp))
++            code, printed = self._run_main(repo, self._tree_adapter(), [])
++        self.assertEqual(code, 0)
++        self.assertIn("no cap set", printed)
++
++    def test_a_full_run_with_an_explicit_cap_prints_the_dollar_amount(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            repo = init_mini_repo(Path(tmp))
++            code, printed = self._run_main(repo, self._tree_adapter(), ["--max-task-usd", "12.5"])
++        self.assertEqual(code, 0)
++        self.assertIn("$12.50", printed)
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/tests/test_status_command.py b/tests/test_status_command.py
+new file mode 100644
+index 0000000..489b452
+--- /dev/null
++++ b/tests/test_status_command.py
+@@ -0,0 +1,178 @@
++"""`--status` lets the Manager inspect any run's status/cost without starting a session."""
++
++from __future__ import annotations
++
++import contextlib
++import io
++import json
++import sys
++import tempfile
++import unittest
++from pathlib import Path
++from typing import Any
++from unittest import mock
++
++from tests.test_pipeline import init_mini_repo
++from tests.test_pipeline_progress import add_note
++from tools import pipeline
++from tools.pipeline import run_pipeline_start
++from tools.runtimes import FakeRuntimeAdapter
++
++OK = {"passed": True, "summary": "ok", "issues": []}
++
++
++def _run_main(argv: list[str]) -> tuple[int, str]:
++    out = io.StringIO()
++
++    def _refuse_adapter(*args: Any, **kwargs: Any) -> Any:
++        raise AssertionError("--status must never build a runtime adapter")
++
++    with mock.patch.object(
++        pipeline, "build_adapter", _refuse_adapter
++    ), mock.patch.object(sys, "argv", ["tools/pipeline.py", *argv]), contextlib.redirect_stdout(
++        out
++    ), contextlib.redirect_stderr(io.StringIO()) as err:
++        code = pipeline.main()
++    return code, out.getvalue() + err.getvalue()
++
++
++def _write_run(runs_dir: Path, run_id: str, **overrides: Any) -> None:
++    state = {
++        "run_id": run_id,
++        "status": "DONE",
++        "runtime": "claude",
++        "model": "claude-sonnet-5",
++        "total_cost_usd": 0.1234,
++        "calls": [{"role": "developer"}, {"role": "reviewer"}],
++        "branch": f"pipeline/{run_id}",
++        "stop_reason": None,
++    }
++    state.update(overrides)
++    run_dir = runs_dir / run_id
++    run_dir.mkdir(parents=True)
++    (run_dir / "state.json").write_text(json.dumps(state, indent=2), encoding="utf-8")
++
++
++class ListingAllRunsTests(unittest.TestCase):
++    def test_lists_every_run_with_status_and_cost_and_starts_no_session(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            repo = init_mini_repo(Path(tmp))
++            runs_dir = repo / "pipeline-runs" / "developer"
++            _write_run(runs_dir, "RUN-A", status="DONE", total_cost_usd=1.5)
++            _write_run(runs_dir, "RUN-B", status="STOPPED", total_cost_usd=0.25)
++
++            with mock.patch.object(pipeline, "ROOT", repo):
++                code, printed = _run_main(["--status"])
++
++            self.assertEqual(code, 0)
++            self.assertIn("RUN-A", printed)
++            self.assertIn("DONE", printed)
++            self.assertIn("$1.5000", printed)
++            self.assertIn("RUN-B", printed)
++            self.assertIn("STOPPED", printed)
++            self.assertIn("$0.2500", printed)
++
++
++class DetailingOneRunTests(unittest.TestCase):
++    def test_prints_one_runs_full_detail_and_starts_no_session(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            repo = init_mini_repo(Path(tmp))
++            runs_dir = repo / "pipeline-runs" / "developer"
++            _write_run(
++                runs_dir,
++                "RUN-DETAIL",
++                status="DONE",
++                total_cost_usd=2.5,
++                branch="pipeline/RUN-DETAIL",
++            )
++
++            with mock.patch.object(pipeline, "ROOT", repo):
++                code, printed = _run_main(["--status", "RUN-DETAIL"])
++
++            self.assertEqual(code, 0)
++            self.assertIn("Run ID:  RUN-DETAIL", printed)
++            self.assertIn("Status:  DONE", printed)
++            self.assertIn("Cost:    $2.5000", printed)
++            self.assertIn("Calls: 2", printed)
++            self.assertIn("Branch:  pipeline/RUN-DETAIL", printed)
++
++    def test_a_stopped_run_shows_its_stop_reason_instead_of_a_branch(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            repo = init_mini_repo(Path(tmp))
++            runs_dir = repo / "pipeline-runs" / "developer"
++            _write_run(
++                runs_dir,
++                "RUN-STOPPED",
++                status="STOPPED",
++                branch=None,
++                stop_reason="task_budget_exceeded: $5.00 > $1.00",
++            )
++
++            with mock.patch.object(pipeline, "ROOT", repo):
++                code, printed = _run_main(["--status", "RUN-STOPPED"])
++
++            self.assertEqual(code, 0)
++            self.assertIn("Reason:  task_budget_exceeded", printed)
++            self.assertNotIn("Branch:", printed)
++
++
++class UnknownRunFailureTests(unittest.TestCase):
++    def test_an_unknown_run_id_prints_a_clear_message_and_exits_non_zero(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            repo = init_mini_repo(Path(tmp))
++
++            with mock.patch.object(pipeline, "ROOT", repo):
++                code, printed = _run_main(["--status", "no-such-run"])
++
++            self.assertEqual(code, 1)
++            self.assertIn("Unknown run", printed)
++            self.assertIn("no-such-run", printed)
++            self.assertNotIn("Traceback", printed)
++
++
++class EmptyOrMissingRunsDirTests(unittest.TestCase):
++    def test_an_empty_runs_dir_exits_zero_with_an_empty_listing(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            repo = init_mini_repo(Path(tmp))  # pipeline-runs/developer exists but is empty
++
++            with mock.patch.object(pipeline, "ROOT", repo):
++                code, printed = _run_main(["--status"])
++
++            self.assertEqual(code, 0)
++            self.assertEqual(printed.strip(), "")
++
++    def test_a_missing_runs_dir_exits_zero_with_an_empty_listing(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            repo = init_mini_repo(Path(tmp))
++            runs_dir = repo / "pipeline-runs" / "developer"
++            runs_dir.rmdir()
++
++            with mock.patch.object(pipeline, "ROOT", repo):
++                code, printed = _run_main(["--status"])
++
++            self.assertEqual(code, 0)
++            self.assertEqual(printed.strip(), "")
++
++
++class SameFieldsLiveVsLaterTests(unittest.TestCase):
++    def test_fields_match_between_a_live_finish_and_a_later_status_lookup(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            repo = init_mini_repo(Path(tmp))
++            fake = FakeRuntimeAdapter(
++                developer_fn=add_note, reviewer_outputs=[OK], tester_outputs=[OK]
++            )
++            live = run_pipeline_start(repo_root=repo, adapter=fake, goal="note", lite=True)
++            self.assertEqual(live["status"], "DONE")
++
++            with mock.patch.object(pipeline, "ROOT", repo):
++                code, printed = _run_main(["--status", live["run_id"]])
++
++            self.assertEqual(code, 0)
++            self.assertIn(f"Status:  {live['status']}", printed)
++            self.assertIn(f"Cost:    ${live['total_cost_usd']:.4f}", printed)
++            self.assertIn(f"Calls: {len(live['calls'])}", printed)
++            self.assertIn(f"Branch:  {live['branch']}", printed)
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/tools/build_plugin.py b/tools/build_plugin.py
+new file mode 100644
+index 0000000..8fbc46b
+--- /dev/null
++++ b/tools/build_plugin.py
+@@ -0,0 +1,330 @@
++#!/usr/bin/env python3
++"""Build the `axon-pipeline` kit for Claude Code or Copilot.
++
++`tools/build_plugin.py <dest>` assembles a self-contained, installable Claude Code plugin
++bundle from this repo's own `pipeline/` and `tools/` content: a local marketplace listing
++the plugin, the plugin's agents/skills/hooks, and a vendored copy of `tools/`+`pipeline/`
++under `lib/` sufficient to run `tools/pipeline.py` standalone, with no dependency on this
++repo's own tree at runtime.
++
++`tools/build_plugin.py --runtime copilot --target-project <path>` installs the equivalent
++kit directly into a target project's `.github/`, since Copilot has no plugin/marketplace
++concept: `.github/agents/*.agent.md`, `.github/skills/`, and the same vendored `lib/`,
++with no Claude Code plugin manifest involved.
++"""
++
++from __future__ import annotations
++
++import argparse
++import json
++import os
++import shutil
++import stat
++import sys
++from pathlib import Path
++
++if __package__ in {None, ""}:
++    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
++
++from tools.sync_runtimes import render_agent_markdown  # noqa: E402
++
++REPO_ROOT = Path(__file__).resolve().parents[1]
++
++PLUGIN_NAME = "axon-pipeline"
++PLUGIN_VERSION = "0.1.0"
++PLUGIN_DESCRIPTION = (
++    "Self-Improving Agent Pipeline: Planner/Analyzer/Developer/Reviewer/Tester/Advisor "
++    "roles driven by tools/pipeline.py."
++)
++
++AGENT_NAMES = (
++    "pipeline-planner.md",
++    "pipeline-analyzer.md",
++    "pipeline-developer.md",
++    "pipeline-reviewer.md",
++    "pipeline-tester.md",
++    "pipeline-advisor.md",
++)
++
++SKILL_NAMES = ("pipeline", "developer-playbook")
++
++HOOK_SCRIPT_NAME = "pipeline-autostart.sh"
++
++# The subset of tools/ that tools/pipeline.py needs, directly or transitively, to run
++# standalone (see each module's own `from tools...import` lines).
++REQUIRED_TOOL_MODULES = (
++    "__init__.py",
++    "interpreter.py",
++    "progress.py",
++    "learn.py",
++    "project_config.py",
++    "project_run.py",
++    "prompts.py",
++    "review_doc.py",
++    "runtimes.py",
++    "schemas.py",
++    "sandbox_profile.py",
++    "egress_proxy.py",
++    "sync_runtimes.py",
++    "pipeline.py",
++)
++
++
++class BuildError(RuntimeError):
++    """Raised when the plugin bundle cannot be built safely or completely."""
++
++
++def _ensure_dest_is_safe(dest: Path) -> None:
++    """Refuse a destination that is, or is reached through, a symlink.
++
++    This is checked before anything else so a malicious or mistaken destination path can
++    never cause a write outside the intended tree.
++    """
++    if dest.is_symlink():
++        raise BuildError(f"Refusing to build: destination path is a symlink: {dest}")
++    literal_parent = Path(os.path.abspath(str(dest.parent)))
++    real_parent = literal_parent.resolve()
++    if real_parent != literal_parent:
++        raise BuildError(
++            "Refusing to build: a symlink in the destination's parent directory chain "
++            f"resolves outside that parent ({literal_parent} -> {real_parent})"
++        )
++
++
++def _ensure_no_escaping_symlink(root: Path, path: Path) -> None:
++    """Refuse `path` if it is, or is reached through, a symlink escaping `root`.
++
++    Same idea as `_ensure_dest_is_safe`, anchored at an explicit root, since both `build()`
++    and `install_copilot_kit()` write several directories under their root rather than
++    just one top-level `dest`, so pre-existing nested contents need the same check.
++    """
++    if path.is_symlink():
++        raise BuildError(f"Refusing to write: path is a symlink: {path}")
++    real_root = Path(os.path.abspath(str(root))).resolve()
++    real_path = Path(os.path.abspath(str(path))).resolve()
++    try:
++        real_path.relative_to(real_root)
++    except ValueError:
++        raise BuildError(
++            f"Refusing to write: {path} resolves outside the destination root "
++            f"({real_path} is not under {real_root})"
++        ) from None
++
++
++def _required_kit_sources(repo_root: Path) -> list[Path]:
++    """Agent/skill/tool sources shared by both the Claude plugin and the Copilot kit."""
++    sources = [repo_root / "pipeline" / "agents" / name for name in AGENT_NAMES]
++    sources += [repo_root / "pipeline" / "skills" / name / "SKILL.md" for name in SKILL_NAMES]
++    sources += [repo_root / "tools" / name for name in REQUIRED_TOOL_MODULES]
++    return sources
++
++
++def _required_sources(repo_root: Path) -> list[Path]:
++    return _required_kit_sources(repo_root) + [
++        repo_root / "pipeline" / "hooks" / HOOK_SCRIPT_NAME
++    ]
++
++
++def _check_required_sources(repo_root: Path, sources: list[Path] | None = None) -> None:
++    for src in sources if sources is not None else _required_sources(repo_root):
++        if not src.is_file():
++            raise BuildError(f"Required source file is missing, build aborted: {src}")
++
++
++def _ignore_pycache(_dir: str, names: list[str]) -> set[str]:
++    return {n for n in names if n == "__pycache__" or n.endswith((".pyc", ".pyo"))}
++
++
++def _write_json(path: Path, payload: dict) -> None:
++    path.parent.mkdir(parents=True, exist_ok=True)
++    path.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
++
++
++def build(dest: Path) -> None:
++    """Build the `axon-pipeline` plugin bundle into `dest` (created if needed)."""
++    dest = Path(dest)
++    _ensure_dest_is_safe(dest)
++    _check_required_sources(REPO_ROOT)
++
++    plugin_dir = dest / "plugins" / PLUGIN_NAME
++    agents_dir = plugin_dir / "agents"
++    skills_dir = plugin_dir / "skills"
++    hooks_dir = plugin_dir / "hooks"
++    lib_dir = plugin_dir / "lib"
++    # dest itself was already checked by _ensure_dest_is_safe; this also refuses any of
++    # dest's pre-existing nested contents (e.g. dest/plugins or dest/plugins/*/lib) planted
++    # as a symlink escaping dest, before any file is written.
++    for candidate in (
++        dest / "plugins",
++        plugin_dir,
++        agents_dir,
++        skills_dir,
++        hooks_dir,
++        lib_dir,
++        dest / ".claude-plugin",
++        plugin_dir / ".claude-plugin",
++    ):
++        _ensure_no_escaping_symlink(dest, candidate)
++
++    dest.mkdir(parents=True, exist_ok=True)
++
++    agents_dir.mkdir(parents=True, exist_ok=True)
++    for name in AGENT_NAMES:
++        shutil.copy2(REPO_ROOT / "pipeline" / "agents" / name, agents_dir / name)
++
++    for name in SKILL_NAMES:
++        dst_dir = skills_dir / name
++        dst_dir.mkdir(parents=True, exist_ok=True)
++        shutil.copy2(
++            REPO_ROOT / "pipeline" / "skills" / name / "SKILL.md", dst_dir / "SKILL.md"
++        )
++
++    hooks_dir.mkdir(parents=True, exist_ok=True)
++    hook_dest = hooks_dir / HOOK_SCRIPT_NAME
++    shutil.copy2(REPO_ROOT / "pipeline" / "hooks" / HOOK_SCRIPT_NAME, hook_dest)
++    hook_dest.chmod(hook_dest.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
++    _write_json(
++        hooks_dir / "hooks.json",
++        {
++            "hooks": {
++                "UserPromptSubmit": [
++                    {
++                        "hooks": [
++                            {
++                                "type": "command",
++                                "command": "${CLAUDE_PLUGIN_ROOT}/hooks/pipeline-autostart.sh",
++                            }
++                        ]
++                    }
++                ]
++            }
++        },
++    )
++
++    lib_dir.mkdir(parents=True, exist_ok=True)
++    shutil.copytree(
++        REPO_ROOT / "tools", lib_dir / "tools", ignore=_ignore_pycache, dirs_exist_ok=True
++    )
++    shutil.copytree(
++        REPO_ROOT / "pipeline", lib_dir / "pipeline", ignore=_ignore_pycache, dirs_exist_ok=True
++    )
++
++    _write_json(
++        plugin_dir / ".claude-plugin" / "plugin.json",
++        {
++            "name": PLUGIN_NAME,
++            "version": PLUGIN_VERSION,
++            "description": PLUGIN_DESCRIPTION,
++            "agents": "./agents",
++            "skills": "./skills",
++            "hooks": "./hooks/hooks.json",
++        },
++    )
++
++    _write_json(
++        dest / ".claude-plugin" / "marketplace.json",
++        {
++            "name": f"{PLUGIN_NAME}-marketplace",
++            "owner": {"name": "Axon"},
++            "plugins": [
++                {
++                    "name": PLUGIN_NAME,
++                    "source": f"./plugins/{PLUGIN_NAME}",
++                    "description": PLUGIN_DESCRIPTION,
++                }
++            ],
++        },
++    )
++
++
++COPILOT_KIT_DIR = Path(".github") / "pipeline-kit"
++
++
++def install_copilot_kit(target_project: Path, source_root: Path = REPO_ROOT) -> None:
++    """Install the axon-pipeline kit directly into a target project for Copilot.
++
++    Copilot has no plugin/marketplace concept, so this writes `.github/agents/*.agent.md`
++    (rendered the same way `tools/sync_runtimes.py` renders its own `.github/agents/`
++    runtime copies) and `.github/skills/` straight into `target_project`, plus a vendored
++    `lib/` of `tools/`+`pipeline/` under `.github/pipeline-kit/lib/` sufficient to run
++    `tools/pipeline.py` standalone from inside that project. There is no plugin manifest.
++    """
++    target_project = Path(target_project)
++    kit_sources = _required_kit_sources(source_root)
++    _check_required_sources(source_root, kit_sources)
++
++    github_dir = target_project / ".github"
++    agents_dir = github_dir / "agents"
++    skills_dir = github_dir / "skills"
++    lib_dir = target_project / COPILOT_KIT_DIR / "lib"
++    for candidate in (github_dir, agents_dir, skills_dir, lib_dir):
++        _ensure_no_escaping_symlink(target_project, candidate)
++
++    agents_dir.mkdir(parents=True, exist_ok=True)
++    for name in AGENT_NAMES:
++        src = source_root / "pipeline" / "agents" / name
++        rendered = render_agent_markdown(src.read_text(encoding="utf-8"), "copilot")
++        (agents_dir / f"{src.stem}.agent.md").write_text(rendered, encoding="utf-8")
++
++    for name in SKILL_NAMES:
++        dst_dir = skills_dir / name
++        dst_dir.mkdir(parents=True, exist_ok=True)
++        shutil.copy2(source_root / "pipeline" / "skills" / name / "SKILL.md", dst_dir / "SKILL.md")
++
++    lib_dir.mkdir(parents=True, exist_ok=True)
++    shutil.copytree(
++        source_root / "tools", lib_dir / "tools", ignore=_ignore_pycache, dirs_exist_ok=True
++    )
++    shutil.copytree(
++        source_root / "pipeline", lib_dir / "pipeline", ignore=_ignore_pycache, dirs_exist_ok=True
++    )
++
++
++def main(argv: list[str] | None = None) -> int:
++    parser = argparse.ArgumentParser(
++        description="Build the axon-pipeline Claude Code plugin bundle, or install the "
++        "equivalent Copilot kit into a target project."
++    )
++    parser.add_argument(
++        "dest",
++        type=Path,
++        nargs="?",
++        help="Destination directory for the Claude Code plugin bundle (--runtime claude).",
++    )
++    parser.add_argument(
++        "--runtime",
++        choices=("claude", "copilot"),
++        default="claude",
++        help="Which kit to build: the Claude Code plugin bundle, or a Copilot install.",
++    )
++    parser.add_argument(
++        "--target-project",
++        type=Path,
++        help="Target project directory to install the Copilot kit into (--runtime copilot).",
++    )
++    args = parser.parse_args(argv)
++
++    if args.runtime == "copilot":
++        if args.target_project is None:
++            parser.error("--runtime copilot requires --target-project")
++        try:
++            install_copilot_kit(args.target_project)
++        except BuildError as exc:
++            print(f"ERROR: {exc}", file=sys.stderr)
++            return 1
++        print(f"Installed {PLUGIN_NAME} Copilot kit into {args.target_project.resolve()}")
++        return 0
++
++    if args.dest is None:
++        parser.error("dest is required for --runtime claude")
++    try:
++        build(args.dest)
++    except BuildError as exc:
++        print(f"ERROR: {exc}", file=sys.stderr)
++        return 1
++    print(f"Built {PLUGIN_NAME} plugin bundle at {args.dest.resolve()}")
++    return 0
++
++
++if __name__ == "__main__":
++    raise SystemExit(main())
+diff --git a/tools/pipeline.py b/tools/pipeline.py
+index 6fda200..78a251f 100644
+--- a/tools/pipeline.py
++++ b/tools/pipeline.py
+@@ -15,6 +15,7 @@ import subprocess
+ import sys
+ import tempfile
+ import uuid
++from dataclasses import dataclass, field
+ from pathlib import Path
+ from typing import Any
+ 
+@@ -40,6 +41,7 @@ from tools.runtimes import (
+     CopilotAdapter,
+     InfraError,
+     RuntimeStoppedError,
++    SessionBudgetExceeded,
+ )
+ from tools.schemas import (
+     ANALYZER_SCHEMA,
+@@ -66,6 +68,8 @@ from tools.workspace_checks import (
+ 
+ ROOT = Path(__file__).resolve().parents[1]
+ MAX_FIX_TRIES = 3
++# A session's own budget/credit cap is not a build failure: resume the same session instead.
++MAX_BUDGET_RESUMES = 3
+ # Lite runs start cheap and move up only when something fails or the change is risky.
+ LITE_DEVELOPER_MODEL = "claude-haiku-5-5"
+ LITE_EFFORT = "low"
+@@ -103,9 +107,25 @@ def lite_task(goal: str) -> dict[str, Any]:
+     }
+ 
+ 
+-def default_limits(planned: bool) -> tuple[float, float]:
+-    """(session, task) spend caps in USD: planning reads far more than a lite run does."""
+-    return (3.0, 10.0) if planned else (0.80, 5.0)
++def default_limits(planned: bool) -> tuple[float, float | None]:
++    """(session, task) spend caps in USD: planning reads far more than a lite run does.
++
++    The task cap is None by default; it only becomes numeric when the Manager passes
++    --max-task-usd explicitly.
++    """
++    return (3.0, None) if planned else (0.80, None)
++
++
++def autostart_opt_out(repo_root: Path) -> bool:
++    """True if a project's Manager has opted out of the /pipeline autostart hook.
++
++    Opt-out is a `.pipeline-no-autostart` marker file at the repo root, or
++    PIPELINE_AUTOSTART set to "0"/"false" (case-insensitive) in the environment.
++    Never writes the marker itself; it only reads the current state.
++    """
++    if (repo_root / ".pipeline-no-autostart").exists():
++        return True
++    return os.environ.get("PIPELINE_AUTOSTART", "").strip().lower() in ("0", "false")
+ 
+ 
+ def sha256_bytes(content: bytes) -> str:
+@@ -338,7 +358,7 @@ def _show_status_in(run_dir: Path) -> None:
+ 
+ 
+ def _record_call(
+-    run_dir: Path, state: dict[str, Any], res: AgentCallResult, max_task_usd: float
++    run_dir: Path, state: dict[str, Any], res: AgentCallResult, max_task_usd: float | None
+ ) -> None:
+     replies = run_dir / "replies"
+     replies.mkdir(parents=True, exist_ok=True)
+@@ -360,12 +380,50 @@ def _record_call(
+     state["input_tokens"] = int(state["input_tokens"]) + res.input_tokens
+     state["output_tokens"] = int(state["output_tokens"]) + res.output_tokens
+     save_run_state(run_dir, state)  # the cost is spent even if the run stops here
+-    if max_task_usd > 0 and state["total_cost_usd"] > max_task_usd:
++    if max_task_usd is not None and state["total_cost_usd"] > max_task_usd:
+         raise RuntimeStoppedError(
+             f"task_budget_exceeded: ${state['total_cost_usd']:.2f} > ${max_task_usd:.2f}"
+         )
+ 
+ 
++def _call_with_budget_resume(
++    adapter: Any,
++    run_dir: Path,
++    state: dict[str, Any],
++    max_task_usd: float | None,
++    **call_kwargs: Any,
++) -> AgentCallResult:
++    """Resume the same session automatically on `SessionBudgetExceeded`.
++
++    A session hitting its own budget/credit cap is not a build failure, so up to
++    `MAX_BUDGET_RESUMES` times the same session_id is resumed instead of stopping the run.
++    Every discarded (resumed) attempt's spend is recorded right away via `_record_call`,
++    since only the final attempt's result (or failure) is handled by the caller as usual.
++    """
++    session_id = call_kwargs.get("session_id") or str(uuid.uuid4())
++    call_kwargs["session_id"] = session_id
++    for _ in range(MAX_BUDGET_RESUMES):
++        try:
++            return run_agent(adapter, **call_kwargs)
++        except SessionBudgetExceeded as exc:
++            partial = AgentCallResult(
++                role=call_kwargs["role"],
++                session_id=session_id,
++                resume=call_kwargs.get("resume", False),
++                raw_text=str(exc),
++                structured=None,
++                cost_usd=exc.cost_usd,
++                credits=0.0,
++                input_tokens=0,
++                output_tokens=0,
++                cli_version=adapter.get_cli_version(),
++                model=getattr(adapter, "model", ""),
++            )
++            _record_call(run_dir, state, partial, max_task_usd)
++            call_kwargs["resume"] = True
++    return run_agent(adapter, **call_kwargs)
++
++
+ def _keep_partial_work(run_dir: Path, dev_work: Path, base: Path) -> None:
+     """A stopped session's edits are paid for: save them before the workspace is removed."""
+     diff, changed = capture_diff_and_changed_paths(dev_work, base)
+@@ -434,6 +492,60 @@ def _notify_improvement_trigger(
+     save_run_state(run_dir, state)
+ 
+ 
++def _auto_rule_message(state: dict[str, Any]) -> str:
++    """A concise miss description built from whichever auto-propose trigger holds."""
++    if state.get("stop_reason"):
++        return f"The run stopped: {state['stop_reason']}"
++    if state.get("findings"):
++        last = state["findings"][-1]
++        return f"A {last.get('kind')} finding was recorded: {last.get('message')}"
++    paths = state.get("scope_extended_paths") or []
++    return f"The Manager had to hand-extend the plan's scope to cover: {paths}"
++
++
++def _maybe_auto_propose_rule(
++    pipeline_root: Path,
++    adapter: Any,
++    run_dir: Path,
++    state: dict[str, Any],
++) -> None:
++    """Propose one Advisor rule, exactly once per run, the same way `--report-miss` does.
++
++    Fires when the run just ended STOPPED, ended with at least one recorded finding, or had
++    its scope hand-extended by the Manager. `state["auto_rule_handled"]` is set the first time
++    this is attempted (whether or not the Advisor call itself succeeds) so repeated --continue
++    calls that cycle the same run back through STOPPED or DONE never attempt a second proposal.
++    """
++    if state.get("auto_rule_handled"):
++        return
++    if not (
++        state.get("status") == "STOPPED" or state.get("findings") or state.get("scope_extended")
++    ):
++        return
++
++    state["auto_rule_handled"] = True
++    previous_status = state["status"]
++    message = _auto_rule_message(state)
++    task_plan = json.loads((run_dir / "task.json").read_text(encoding="utf-8"))
++    adapter.external_project = False  # the Advisor rule is about this repo's own agents
++    try:
++        proposal = propose_rule(pipeline_root, adapter, message, task_plan)
++    except (RuntimeStoppedError, SchemaValidationError, AssertionError) as exc:
++        save_run_state(run_dir, state)
++        progress.say("manager", f"✖ no rule auto-proposed, run result kept: {exc}")
++        return
++
++    state["rule_proposal"] = proposal
++    state["rule_previous_status"] = previous_status
++    state["rule_pipeline_root"] = str(pipeline_root)
++    state["status"] = "WAITING_FOR_APPROVAL"
++    save_run_state(run_dir, state)
++    progress.say(
++        "manager",
++        f"⏸ waiting for you: {proposal['role']} rule - {proposal['summary']}",
++    )
++
++
+ def run_pipeline_start(
+     repo_root: Path,
+     adapter: Any,
+@@ -442,7 +554,7 @@ def run_pipeline_start(
+     task_file: Path | None = None,
+     playbook_path: Path | None = None,
+     auto_approve: bool = False,
+-    max_task_usd: float = 5.0,
++    max_task_usd: float | None = None,
+     target: str = "practice",
+     lite: bool = False,
+     runs_root: Path | None = None,
+@@ -560,8 +672,11 @@ def run_pipeline_start(
+         planner_sid = str(uuid.uuid4())
+         analyzer_sid = str(uuid.uuid4())
+         try:
+-            p_res = run_agent(
++            p_res = _call_with_budget_resume(
+                 adapter,
++                run_dir,
++                state,
++                max_task_usd,
+                 role="planner",
+                 prompt=planner_prompt(user_request, target),
+                 work_dir=plan_work,
+@@ -580,8 +695,11 @@ def run_pipeline_start(
+                 "Flag ONLY genuine blockers:\n\n"
+                 f"{json.dumps(plan, indent=2)}"
+             )
+-            a_res = run_agent(
++            a_res = _call_with_budget_resume(
+                 adapter,
++                run_dir,
++                state,
++                max_task_usd,
+                 role="analyzer",
+                 prompt=an_prompt,
+                 work_dir=an_work,
+@@ -603,8 +721,11 @@ def run_pipeline_start(
+                     "the updated full task specification and plan:\n\n"
+                     + "\n".join(f"- {b}" for b in analyzer_out["blockers"])
+                 )
+-                p_fix = run_agent(
+-                adapter,
++                p_fix = _call_with_budget_resume(
++                    adapter,
++                    run_dir,
++                    state,
++                    max_task_usd,
+                     role="planner",
+                     prompt=fix_prompt,
+                     work_dir=plan_work,
+@@ -622,8 +743,11 @@ def run_pipeline_start(
+                     "Re-check ONLY whether your previous blockers are resolved in this updated "
+                     f"plan:\n\n{json.dumps(plan, indent=2)}"
+                 )
+-                a_fix = run_agent(
+-                adapter,
++                a_fix = _call_with_budget_resume(
++                    adapter,
++                    run_dir,
++                    state,
++                    max_task_usd,
+                     role="analyzer",
+                     prompt=recheck_prompt,
+                     work_dir=an_work,
+@@ -684,7 +808,7 @@ def run_pipeline_continue(
+     adapter: Any,
+     run_id: str,
+     decision_yes: bool,
+-    max_task_usd: float = 5.0,
++    max_task_usd: float | None = None,
+     runs_root: Path | None = None,
+ ) -> dict[str, Any]:
+     """Resume a paused pipeline run after a Manager `--yes` or `--no` decision."""
+@@ -729,6 +853,8 @@ def run_pipeline_continue(
+             return _finalize_stopped(adapter, repo_root, run_dir, state, "manager_refused_scope")
+         task_plan, is_tree = _load_validated_plan(run_dir)
+         out_of_scope = state.pop("out_of_scope")
++        state["scope_extended"] = True
++        state["scope_extended_paths"] = out_of_scope
+         if is_tree:
+             # current_task_index is only advanced once a task's checks (and, for a story's last
+             # task, its Reviewer/Tester) pass, so it still names the task whose Developer session
+@@ -875,7 +1001,7 @@ def _execute_phase(
+     is_tree: bool,
+     adapter: Any,
+     playbook_text: str | None,
+-    max_task_usd: float,
++    max_task_usd: float | None,
+     resume_diff: str | None = None,
+ ) -> dict[str, Any]:
+     """Dispatch to the tree or flat build phase, whichever the loaded plan shape needs."""
+@@ -902,6 +1028,216 @@ def _execute_phase(
+     )
+ 
+ 
++@dataclass
++class _AttemptLoopResult:
++    """Outcome of one shared Developer/checks/Reviewer/Tester retry sequence."""
++
++    status: str  # "passed" | "exhausted" | "scope_wait"
++    diff: str = ""
++    changed_paths: list[str] = field(default_factory=list)
++
++
++def _run_attempt_loop(
++    *,
++    repo_root: Path,
++    run_dir: Path,
++    state: dict[str, Any],
++    adapter: Any,
++    dev_work: Path,
++    base_practice: Path,
++    meta_dir: Path,
++    tmp_root: Path,
++    target: str,
++    task: dict[str, Any],
++    playbook_text: str | None,
++    max_task_usd: float | None,
++    scope_check_paths: list[str] | None,
++    review_subject: dict[str, Any] | None,
++    resume_diff: str | None,
++    lite: bool,
++    call_suffix: str = "",
++) -> _AttemptLoopResult:
++    """One Developer / script-checks / scope-wait / Reviewer / Tester retry sequence for `task`.
++
++    Shared by the flat and tree build phases, up to `MAX_FIX_TRIES` attempts.
++
++    `scope_check_paths=None` skips the out-of-scope pause entirely (today's lite-run behaviour).
++    `review_subject=None` skips the Reviewer/Tester pass once script checks pass (today's
++    not-the-last-task-of-a-tree-story behaviour): the caller is given back a "passed" result as
++    soon as the task's own checks pass. `review_subject` is what the Reviewer/Tester are told to
++    check the diff against: the flat task's own acceptance_criteria, or the tree story's.
++    On exhaustion this already saves partial work via `_keep_partial_work` before returning.
++    """
++    dev_sid = str(uuid.uuid4())
++    feedback_issues: list[dict[str, str]] = []
++    last_diff = resume_diff or ""
++    session_started = False
++    use_resume_diff = bool(resume_diff)
++
++    for attempt in range(1, MAX_FIX_TRIES + 1):
++        state["tries"] = attempt
++        is_resume = session_started
++        cheap = (
++            {"model": LITE_DEVELOPER_MODEL, "effort": LITE_EFFORT}
++            if lite and not is_resume and adapter.runtime_name != "copilot"
++            else {}
++        )
++        if not is_resume:
++            notes = state.get("analyzer", {}).get("notes", [])
++            dev_prompt = developer_prompt(task, target, notes)
++            if feedback_issues:
++                dev_prompt += (
++                    "\n\nThe work is already in the workspace. Resolve these:\n"
++                    f"{json.dumps(feedback_issues, indent=2)}"
++                )
++        else:
++            rerun = (
++                "this project's verify commands" if target == "project" else "pytest and ruff"
++            )
++            dev_prompt = (
++                f"Fix attempt {attempt}/{MAX_FIX_TRIES}. Resolve every reported issue below, "
++                f"stay strictly within scope_paths, and re-run {rerun}:\n\n"
++                f"{json.dumps(feedback_issues, indent=2)}"
++            )
++
++        if attempt > 1 or not use_resume_diff:
++            d_res = _call_with_budget_resume(
++                adapter,
++                run_dir,
++                state,
++                max_task_usd,
++                role="developer",
++                prompt=dev_prompt,
++                work_dir=dev_work,
++                session_meta_dir=meta_dir / f"developer{call_suffix}",
++                session_id=dev_sid,
++                resume=is_resume,
++                playbook_text=playbook_text,
++                **cheap,
++            )
++            _record_call(run_dir, state, d_res, max_task_usd)
++            session_started = True
++
++        with progress.stage("checks") as notes:
++            check = run_script_checks(
++                temp_repo=dev_work,
++                base_practice_dir=base_practice,
++                scope_paths=scope_check_paths,
++                expected_test_changes=task.get("expected_test_changes", []),
++                target=target,
++                deps_dir=repo_root if target == "project" else None,
++            )
++            notes.append("- passed" if check.passed else "- FAILED, back to developer")
++        if check.diff_text:  # a refused diff is empty: keep the last one that was not
++            last_diff = check.diff_text
++            (run_dir / "diff.patch").write_bytes(
++                last_diff.encode("utf-8", "surrogateescape")
++            )
++        state["modified_existing_tests"] = check.modified_existing_tests
++
++        if scope_check_paths is not None:
++            outside = [p for p in check.changed_paths if p not in scope_check_paths]
++            if (
++                outside
++                and check.issues
++                and check.issues[0]["message"].startswith("Out-of-scope")
++            ):
++                state.update(status="WAITING_FOR_SCOPE", out_of_scope=outside)
++                save_run_state(run_dir, state)
++                progress.say("manager", f"⏸ waiting for you: the plan did not list {outside}")
++                return _AttemptLoopResult("scope_wait")
++
++        if not check.passed:
++            for iss in check.issues:
++                state["findings"].append({**iss, "try": attempt, "source": "script"})
++            feedback_issues = check.issues
++            save_run_state(run_dir, state)
++            continue
++
++        if review_subject is None:
++            return _AttemptLoopResult("passed", last_diff, check.changed_paths)
++
++        changed = check.changed_paths
++        light_review = lite and not is_resume and not is_risky(changed)
++        review_cost = {"effort": LITE_EFFORT} if light_review else {}
++
++        # Reviewer on a fresh throwaway copy (cannot touch dev_work)
++        rev_work = tmp_root / f"rev_work{call_suffix}_{attempt}"
++        materialize_throwaway_copy(base_practice, last_diff, rev_work)
++        try:
++            r_res = _call_with_budget_resume(
++                adapter,
++                run_dir,
++                state,
++                max_task_usd,
++                role="reviewer",
++                prompt=reviewer_prompt(review_subject, last_diff, target),
++                work_dir=rev_work,
++                session_meta_dir=meta_dir / f"reviewer{call_suffix}_{attempt}",
++                resume=False,
++                json_schema=CHECKER_SCHEMA,
++                validator=validate_checker_output,
++                extra_deny_paths=[dev_work],
++                **review_cost,
++            )
++        finally:
++            adapter.cleanup_session_transcript(rev_work)
++            shutil.rmtree(rev_work, ignore_errors=True)
++
++        _record_call(run_dir, state, r_res, max_task_usd)
++        assert r_res.structured is not None
++        found = len(r_res.structured["issues"])
++        progress.say(
++            "reviewer",
++            "verdict: passed" if r_res.structured["passed"]
++            else f"verdict: {found} issue(s), back to developer",
++        )
++        if not r_res.structured["passed"]:
++            rev_issues = r_res.structured["issues"]
++            for iss in rev_issues:
++                state["findings"].append({**iss, "try": attempt, "source": "reviewer"})
++            feedback_issues = rev_issues
++            save_run_state(run_dir, state)
++            continue
++
++        # Tester on a fresh throwaway copy, for every change
++        test_work = tmp_root / f"test_work{call_suffix}_{attempt}"
++        materialize_throwaway_copy(base_practice, last_diff, test_work)
++        try:
++            t_res = _call_with_budget_resume(
++                adapter,
++                run_dir,
++                state,
++                max_task_usd,
++                role="tester",
++                prompt=tester_prompt(review_subject, target),
++                work_dir=test_work,
++                session_meta_dir=meta_dir / f"tester{call_suffix}_{attempt}",
++                resume=False,
++                json_schema=CHECKER_SCHEMA,
++                validator=validate_checker_output,
++                extra_deny_paths=[dev_work],
++            )
++        finally:
++            adapter.cleanup_session_transcript(test_work)
++            shutil.rmtree(test_work, ignore_errors=True)
++
++        _record_call(run_dir, state, t_res, max_task_usd)
++        assert t_res.structured is not None
++        if not t_res.structured["passed"]:
++            t_issues = t_res.structured["issues"]
++            for iss in t_issues:
++                state["findings"].append({**iss, "try": attempt, "source": "tester"})
++            feedback_issues = t_issues
++            save_run_state(run_dir, state)
++            continue
++
++        return _AttemptLoopResult("passed", last_diff, check.changed_paths)
++
++    _keep_partial_work(run_dir, dev_work, base_practice)
++    return _AttemptLoopResult("exhausted", last_diff)
++
++
+ def _execute_tree_build_phase(
+     repo_root: Path,
+     run_dir: Path,
+@@ -909,7 +1245,7 @@ def _execute_tree_build_phase(
+     plan_tree: dict[str, Any],
+     adapter: Any,
+     playbook_text: str | None,
+-    max_task_usd: float,
++    max_task_usd: float | None,
+     resume_diff: str | None = None,
+ ) -> dict[str, Any]:
+     """Build every task of the tree in `order`, one Reviewer/Tester pass per finished story.
+@@ -978,164 +1314,37 @@ def _execute_tree_build_phase(
+                 node_status[f"task:{task['order']}"] = "running"
+                 _save_tree_progress(run_dir, state, plan_tree, node_status)
+ 
+-                dev_sid = str(uuid.uuid4())
+-                feedback_Issues: list[dict[str, str]] = []
+-                session_started = False
+-                use_resume_diff = bool(resume_diff) and idx == start_index
+-                task_done = False
+-
+-                for attempt in range(1, MAX_FIX_TRIES + 1):
+-                    state["tries"] = attempt
+-                    is_resume = session_started
+-                    if not is_resume:
+-                        notes = state.get("analyzer", {}).get("notes", [])
+-                        dev_prompt = developer_prompt(task, target, notes)
+-                        if feedback_Issues:
+-                            dev_prompt += (
+-                                "\n\nThe work is already in the workspace. Resolve these:\n"
+-                                f"{json.dumps(feedback_Issues, indent=2)}"
+-                            )
+-                    else:
+-                        rerun = (
+-                            "this project's verify commands" if target == "project"
+-                            else "pytest and ruff"
+-                        )
+-                        dev_prompt = (
+-                            f"Fix attempt {attempt}/{MAX_FIX_TRIES}. Resolve every reported issue "
+-                            f"below, stay strictly within scope_paths, and re-run {rerun}:\n\n"
+-                            f"{json.dumps(feedback_Issues, indent=2)}"
+-                        )
+-
+-                    if attempt > 1 or not use_resume_diff:
+-                        d_res = run_agent(
+-                            adapter,
+-                            role="developer",
+-                            prompt=dev_prompt,
+-                            work_dir=dev_work,
+-                            session_meta_dir=meta_dir / f"developer_{task['order']}",
+-                            session_id=dev_sid,
+-                            resume=is_resume,
+-                            playbook_text=playbook_text,
+-                        )
+-                        _record_call(run_dir, state, d_res, max_task_usd)
+-                        session_started = True
+-
+-                    with progress.stage("checks") as notes:
+-                        check = run_script_checks(
+-                            temp_repo=dev_work,
+-                            base_practice_dir=base_practice,
+-                            scope_paths=cumulative_scope_this_task,
+-                            expected_test_changes=task.get("expected_test_changes", []),
+-                            target=target,
+-                            deps_dir=repo_root if target == "project" else None,
+-                        )
+-                        notes.append("- passed" if check.passed else "- FAILED, back to developer")
+-                    if check.diff_text:  # a refused diff is empty: keep the last one that was not
+-                        last_diff = check.diff_text
+-                        (run_dir / "diff.patch").write_bytes(
+-                            last_diff.encode("utf-8", "surrogateescape")
+-                        )
+-                    state["modified_existing_tests"] = check.modified_existing_tests
+-
+-                    outside = [
+-                        p for p in check.changed_paths if p not in cumulative_scope_this_task
+-                    ]
+-                    if (
+-                        outside
+-                        and check.issues
+-                        and check.issues[0]["message"].startswith("Out-of-scope")
+-                    ):
+-                        state.update(status="WAITING_FOR_SCOPE", out_of_scope=outside)
+-                        save_run_state(run_dir, state)
+-                        progress.say(
+-                            "manager", f"⏸ waiting for you: the plan did not list {outside}"
+-                        )
+-                        return state
+-
+-                    if not check.passed:
+-                        for iss in check.issues:
+-                            state["findings"].append({**iss, "try": attempt, "source": "script"})
+-                        feedback_Issues = check.issues
+-                        save_run_state(run_dir, state)
+-                        continue
+-
+-                    if not is_last_of_story:
+-                        task_done = True
+-                        break
+-
+-                    # Last task of its story: one Reviewer, then one Tester, on the whole diff.
+-                    story_plan = _story_task_plan(
++                # Only the last task of a story gets a Reviewer/Tester pass, on the whole diff.
++                review_subject = (
++                    _story_task_plan(
+                         plan_tree, story, cumulative_scope_this_task, is_last_story_overall
+                     )
+-                    rev_work = tmp_root / f"rev_work_{task['order']}_{attempt}"
+-                    materialize_throwaway_copy(base_practice, last_diff, rev_work)
+-                    try:
+-                        r_res = run_agent(
+-                            adapter,
+-                            role="reviewer",
+-                            prompt=reviewer_prompt(story_plan, last_diff, target),
+-                            work_dir=rev_work,
+-                            session_meta_dir=meta_dir / f"reviewer_{task['order']}_{attempt}",
+-                            resume=False,
+-                            json_schema=CHECKER_SCHEMA,
+-                            validator=validate_checker_output,
+-                            extra_deny_paths=[dev_work],
+-                        )
+-                    finally:
+-                        adapter.cleanup_session_transcript(rev_work)
+-                        shutil.rmtree(rev_work, ignore_errors=True)
+-
+-                    _record_call(run_dir, state, r_res, max_task_usd)
+-                    assert r_res.structured is not None
+-                    found = len(r_res.structured["issues"])
+-                    progress.say(
+-                        "reviewer",
+-                        "verdict: passed" if r_res.structured["passed"]
+-                        else f"verdict: {found} issue(s), back to developer",
+-                    )
+-                    if not r_res.structured["passed"]:
+-                        rev_issues = r_res.structured["issues"]
+-                        for iss in rev_issues:
+-                            state["findings"].append(
+-                                {**iss, "try": attempt, "source": "reviewer"}
+-                            )
+-                        feedback_Issues = rev_issues
+-                        save_run_state(run_dir, state)
+-                        continue
+-
+-                    test_work = tmp_root / f"test_work_{task['order']}_{attempt}"
+-                    materialize_throwaway_copy(base_practice, last_diff, test_work)
+-                    try:
+-                        t_res = run_agent(
+-                            adapter,
+-                            role="tester",
+-                            prompt=tester_prompt(story_plan, target),
+-                            work_dir=test_work,
+-                            session_meta_dir=meta_dir / f"tester_{task['order']}_{attempt}",
+-                            resume=False,
+-                            json_schema=CHECKER_SCHEMA,
+-                            validator=validate_checker_output,
+-                            extra_deny_paths=[dev_work],
+-                        )
+-                    finally:
+-                        adapter.cleanup_session_transcript(test_work)
+-                        shutil.rmtree(test_work, ignore_errors=True)
+-
+-                    _record_call(run_dir, state, t_res, max_task_usd)
+-                    assert t_res.structured is not None
+-                    if not t_res.structured["passed"]:
+-                        t_issues = t_res.structured["issues"]
+-                        for iss in t_issues:
+-                            state["findings"].append({**iss, "try": attempt, "source": "tester"})
+-                        feedback_Issues = t_issues
+-                        save_run_state(run_dir, state)
+-                        continue
+-
+-                    task_done = True
+-                    break
+-
+-                if not task_done:
+-                    _keep_partial_work(run_dir, dev_work, base_practice)
++                    if is_last_of_story
++                    else None
++                )
++                outcome = _run_attempt_loop(
++                    repo_root=repo_root,
++                    run_dir=run_dir,
++                    state=state,
++                    adapter=adapter,
++                    dev_work=dev_work,
++                    base_practice=base_practice,
++                    meta_dir=meta_dir,
++                    tmp_root=tmp_root,
++                    target=target,
++                    task=task,
++                    playbook_text=playbook_text,
++                    max_task_usd=max_task_usd,
++                    scope_check_paths=cumulative_scope_this_task,
++                    review_subject=review_subject,
++                    resume_diff=resume_diff if idx == start_index else None,
++                    lite=False,
++                    call_suffix=f"_{task['order']}",
++                )
++
++                if outcome.status == "scope_wait":
++                    return state
++                if outcome.status == "exhausted":
+                     return _finalize_stopped(
+                         adapter,
+                         repo_root,
+@@ -1145,6 +1354,7 @@ def _execute_tree_build_phase(
+                         f"({task['title']})",
+                     )
+ 
++                last_diff = outcome.diff
+                 cumulative_scope = cumulative_scope_this_task
+                 node_status[f"task:{task['order']}"] = "done"
+                 if is_last_of_story:
+@@ -1194,7 +1404,7 @@ def _execute_build_phase(
+     task_plan: dict[str, Any],
+     adapter: Any,
+     playbook_text: str | None,
+-    max_task_usd: float,
++    max_task_usd: float | None,
+     resume_diff: str | None = None,
+ ) -> dict[str, Any]:
+     """`resume_diff` is saved work to check first, without a new Developer session."""
+@@ -1225,195 +1435,70 @@ def _execute_build_phase(
+         dev_work = tmp_root / "dev_work"
+         create_temp_practice_git_repo(base_practice, dev_work)
+         meta_dir = tmp_root / "meta"
+-        dev_sid = str(uuid.uuid4())
+-
+-        feedback_Issues: list[dict[str, str]] = []
+-        last_diff = ""
+         if resume_diff:
+             shutil.rmtree(dev_work)
+             materialize_throwaway_copy(base_practice, resume_diff, dev_work)
+-        session_started = False
+ 
+         try:
+-            for attempt in range(1, MAX_FIX_TRIES + 1):
+-                state["tries"] = attempt
+-                is_resume = session_started
+-                cheap = (
+-                    {"model": LITE_DEVELOPER_MODEL, "effort": LITE_EFFORT}
+-                    if lite and not is_resume and adapter.runtime_name != "copilot"
+-                    else {}
+-                )
+-                if not is_resume:
+-                    notes = state.get("analyzer", {}).get("notes", [])
+-                    dev_prompt = developer_prompt(task_plan, target, notes)
+-                    if feedback_Issues:
+-                        dev_prompt += (
+-                            "\n\nThe work is already in the workspace. Resolve these:\n"
+-                            f"{json.dumps(feedback_Issues, indent=2)}"
+-                        )
+-                else:
+-                    rerun = (
+-                        "this project's verify commands" if target == "project"
+-                        else "pytest and ruff"
+-                    )
+-                    dev_prompt = (
+-                        f"Fix attempt {attempt}/{MAX_FIX_TRIES}. Resolve every reported issue "
+-                        f"below, stay strictly within scope_paths, and re-run {rerun}:\n\n"
+-                        f"{json.dumps(feedback_Issues, indent=2)}"
+-                    )
++            outcome = _run_attempt_loop(
++                repo_root=repo_root,
++                run_dir=run_dir,
++                state=state,
++                adapter=adapter,
++                dev_work=dev_work,
++                base_practice=base_practice,
++                meta_dir=meta_dir,
++                tmp_root=tmp_root,
++                target=target,
++                task=task_plan,
++                playbook_text=playbook_text,
++                max_task_usd=max_task_usd,
++                scope_check_paths=None if lite else task_plan["scope_paths"],
++                review_subject=task_plan,
++                resume_diff=resume_diff,
++                lite=lite,
++            )
+ 
+-                if attempt > 1 or not resume_diff:
+-                    d_res = run_agent(
++            if outcome.status == "scope_wait":
++                return state
++            if outcome.status == "exhausted":
++                return _finalize_stopped(
+                     adapter,
+-                        role="developer",
+-                        prompt=dev_prompt,
+-                        work_dir=dev_work,
+-                        session_meta_dir=meta_dir / "developer",
+-                        session_id=dev_sid,
+-                        resume=is_resume,
+-                        playbook_text=playbook_text,
+-                        **cheap,
+-                    )
+-                    _record_call(run_dir, state, d_res, max_task_usd)
+-                    session_started = True
+-
+-                # 1. Zero-token script checks (tests, base tests, ruff, scope)
+-                with progress.stage("checks") as notes:
+-                    check = run_script_checks(
+-                        temp_repo=dev_work,
+-                        base_practice_dir=base_practice,
+-                        scope_paths=None if lite else task_plan["scope_paths"],
+-                        expected_test_changes=task_plan.get("expected_test_changes", []),
+-                        target=target,
+-                        deps_dir=repo_root if target == "project" else None,
+-                    )
+-                    notes.append("- passed" if check.passed else "- FAILED, back to developer")
+-                last_diff = check.diff_text
+-                state["modified_existing_tests"] = check.modified_existing_tests
+-                if last_diff:  # a refused diff is empty: keep the last one that was not
+-                    (run_dir / "diff.patch").write_bytes(
+-                        last_diff.encode("utf-8", "surrogateescape")
+-                    )
+-
+-                outside = [p for p in check.changed_paths if p not in task_plan["scope_paths"]]
+-                if not lite and outside and check.issues[0]["message"].startswith("Out-of-scope"):
+-                    state.update(status="WAITING_FOR_SCOPE", out_of_scope=outside)
+-                    save_run_state(run_dir, state)
+-                    progress.say("manager", f"⏸ waiting for you: the plan did not list {outside}")
+-                    return state
+-
+-                if not check.passed:
+-                    for iss in check.issues:
+-                        state["findings"].append({**iss, "try": attempt, "source": "script"})
+-                    feedback_Issues = check.issues
+-                    save_run_state(run_dir, state)
+-                    continue
+-
+-                changed = check.changed_paths
+-                light_review = lite and not is_resume and not is_risky(changed)
+-                review_cost = {"effort": LITE_EFFORT} if light_review else {}
+-
+-                # 2. Reviewer on a fresh throwaway copy (cannot touch dev_work)
+-                rev_work = tmp_root / f"rev_work_{attempt}"
+-                materialize_throwaway_copy(base_practice, last_diff, rev_work)
+-                try:
+-                    r_res = run_agent(
+-                adapter,
+-                        role="reviewer",
+-                        prompt=reviewer_prompt(task_plan, last_diff, target),
+-                        work_dir=rev_work,
+-                        session_meta_dir=meta_dir / f"reviewer_{attempt}",
+-                        resume=False,
+-                        json_schema=CHECKER_SCHEMA,
+-                        validator=validate_checker_output,
+-                        extra_deny_paths=[dev_work],
+-                        **review_cost,
+-                    )
+-                finally:
+-                    adapter.cleanup_session_transcript(rev_work)
+-                    shutil.rmtree(rev_work, ignore_errors=True)
+-
+-                _record_call(run_dir, state, r_res, max_task_usd)
+-                assert r_res.structured is not None
+-                found = len(r_res.structured["issues"])
+-                progress.say(
+-                    "reviewer",
+-                    "verdict: passed" if r_res.structured["passed"]
+-                    else f"verdict: {found} issue(s), back to developer",
++                    repo_root,
++                    run_dir,
++                    state,
++                    f"max_fix_tries_exhausted ({MAX_FIX_TRIES})",
+                 )
+-                if not r_res.structured["passed"]:
+-                    rev_issues = r_res.structured["issues"]
+-                    for iss in rev_issues:
+-                        state["findings"].append({**iss, "try": attempt, "source": "reviewer"})
+-                    feedback_Issues = rev_issues
+-                    save_run_state(run_dir, state)
+-                    continue
+-
+-                # 3. Tester on a fresh throwaway copy, for every change
+-                test_work = tmp_root / f"test_work_{attempt}"
+-                materialize_throwaway_copy(base_practice, last_diff, test_work)
+-                try:
+-                    t_res = run_agent(
+-                adapter,
+-                        role="tester",
+-                        prompt=tester_prompt(task_plan, target),
+-                        work_dir=test_work,
+-                        session_meta_dir=meta_dir / f"tester_{attempt}",
+-                        resume=False,
+-                        json_schema=CHECKER_SCHEMA,
+-                        validator=validate_checker_output,
+-                        extra_deny_paths=[dev_work],
+-                    )
+-                finally:
+-                    adapter.cleanup_session_transcript(test_work)
+-                    shutil.rmtree(test_work, ignore_errors=True)
+-
+-                _record_call(run_dir, state, t_res, max_task_usd)
+-                assert t_res.structured is not None
+-                if not t_res.structured["passed"]:
+-                    t_issues = t_res.structured["issues"]
+-                    for iss in t_issues:
+-                        state["findings"].append({**iss, "try": attempt, "source": "tester"})
+-                    feedback_Issues = t_issues
+-                    save_run_state(run_dir, state)
+-                    continue
+-
+-                if lite:  # record what was built, so the run can become a past task
+-                    task_plan["scope_paths"] = changed
+-                    (run_dir / "task.json").write_text(
+-                        json.dumps(task_plan, indent=2) + "\n", encoding="utf-8"
+-                    )
+ 
+-                # All checks, Reviewer, and Tester passed! Deliver diff to task/<run_id> branch.
+-                branch_name = f"task/{state['run_id']}"
+-                try:
+-                    deliver_diff_to_branch(
+-                        repo_root=repo_root,
+-                        base_commit=state["base_commit"],
+-                        branch_name=branch_name,
+-                        diff_text=last_diff,
+-                        task_title=task_plan["title"],
+-                        target=target,
+-                    )
+-                except subprocess.CalledProcessError as exc:
+-                    reason = os.fsdecode(exc.stderr or b"").strip()[:300]
+-                    return _finalize_stopped(
+-                        adapter, repo_root, run_dir, state, f"delivery_failed: {reason}"
+-                    )
+-                state["status"] = "DONE"
+-                state["branch"] = branch_name
+-                progress.say("manager", f"⏸ run done, waiting for you to merge {branch_name}")
+-                save_run_state(run_dir, state)
+-                _notify_improvement_trigger(repo_root, run_dir, state, adapter)
+-                return state
++            last_diff, changed = outcome.diff, outcome.changed_paths
++            if lite:  # record what was built, so the run can become a past task
++                task_plan["scope_paths"] = changed
++                (run_dir / "task.json").write_text(
++                    json.dumps(task_plan, indent=2) + "\n", encoding="utf-8"
++                )
+ 
+-            return _finalize_stopped(
+-                adapter,
+-                repo_root,
+-                run_dir,
+-                state,
+-                f"max_fix_tries_exhausted ({MAX_FIX_TRIES})",
+-            )
++            # All checks, Reviewer, and Tester passed! Deliver diff to task/<run_id> branch.
++            branch_name = f"task/{state['run_id']}"
++            try:
++                deliver_diff_to_branch(
++                    repo_root=repo_root,
++                    base_commit=state["base_commit"],
++                    branch_name=branch_name,
++                    diff_text=last_diff,
++                    task_title=task_plan["title"],
++                    target=target,
++                )
++            except subprocess.CalledProcessError as exc:
++                reason = os.fsdecode(exc.stderr or b"").strip()[:300]
++                return _finalize_stopped(
++                    adapter, repo_root, run_dir, state, f"delivery_failed: {reason}"
++                )
++            state["status"] = "DONE"
++            state["branch"] = branch_name
++            progress.say("manager", f"⏸ run done, waiting for you to merge {branch_name}")
++            save_run_state(run_dir, state)
++            _notify_improvement_trigger(repo_root, run_dir, state, adapter)
++            return state
+         except RuntimeStoppedError as exc:
+             _keep_partial_work(run_dir, dev_work, base_practice)
+             return _finalize_stopped(
+@@ -1424,6 +1509,74 @@ def _execute_build_phase(
+             adapter.cleanup_session_transcript(dev_work)
+ 
+ 
++def _print_status(runs_dir: Path, run_id: str | None = None) -> int:
++    """List every run under `runs_dir`, or print one run's full detail."""
++    if run_id is None:
++        if not runs_dir.is_dir():
++            return 0
++        for run_path in sorted(runs_dir.iterdir()):
++            state_file = run_path / "state.json"
++            if not state_file.is_file():
++                continue
++            state = json.loads(state_file.read_text(encoding="utf-8"))
++            print(
++                f"{state['run_id']}  {state['status']:<22} "
++                f"${state['total_cost_usd']:.4f}"
++            )
++        return 0
++
++    state_file = runs_dir / run_id / "state.json"
++    if not state_file.is_file():
++        print(f"Unknown run: {run_id}", file=sys.stderr)
++        return 1
++    state = json.loads(state_file.read_text(encoding="utf-8"))
++    print(f"Run ID:  {state['run_id']}")
++    print(f"Status:  {state['status']}")
++    print(f"Runtime: {state['runtime']} ({state['model']})")
++    print(f"Cost:    ${state['total_cost_usd']:.4f} | Calls: {len(state['calls'])}")
++    if state.get("branch"):
++        print(f"Branch:  {state['branch']}")
++    if state.get("stop_reason"):
++        print(f"Reason:  {state['stop_reason']}")
++    return 0
++
++
++def _notify_desktop(run_id: str, status: str) -> None:
++    """Best-effort desktop ping for a pause/end; must never affect the run's own outcome."""
++    if not shutil.which("osascript"):
++        return
++    try:
++        subprocess.run(
++            [
++                "osascript",
++                "-e",
++                f'display notification "Run {run_id}" with title "Pipeline: {status}"',
++            ],
++            check=False,
++            timeout=5,
++        )
++    except Exception:
++        pass
++
++
++def _require_copilot_ready() -> None:
++    """Exit 1 with a clear reason if `--runtime copilot` cannot possibly work."""
++    if shutil.which("copilot") is None:
++        print(
++            "Copilot CLI not found on PATH. Install it (see "
++            "https://github.com/github/copilot-cli) and try again.",
++            file=sys.stderr,
++        )
++        sys.exit(1)
++    if not os.environ.get("COPILOT_GITHUB_TOKEN", "").strip():
++        print(
++            "COPILOT_GITHUB_TOKEN is not set. Export a GitHub token with Copilot "
++            "access (COPILOT_GITHUB_TOKEN=<token>) and try again.",
++            file=sys.stderr,
++        )
++        sys.exit(1)
++
++
+ def build_adapter(runtime: str, model: str | None, session_budget_usd: float) -> Any:
+     if runtime == "claude":
+         return ClaudeAdapter(
+@@ -1473,6 +1626,19 @@ def main() -> int:
+     parser.add_argument(
+         "--continue", dest="continue_run_id", default=None, help="Run ID to resume."
+     )
++    parser.add_argument(
++        "--status",
++        nargs="?",
++        const="__all__",
++        default=None,
++        metavar="RUN_ID",
++        help="List every run (status, cost), or detail one RUN_ID. Starts no agent session.",
++    )
++    parser.add_argument(
++        "--check-autostart",
++        action="store_true",
++        help="Print 'on' or 'off' for the /pipeline autostart hook. Starts no agent session.",
++    )
+     parser.add_argument(
+         "--report-miss",
+         dest="report_miss_run_id",
+@@ -1498,6 +1664,9 @@ def main() -> int:
+     parser.add_argument("--session-timeout-sec", type=float, default=900.0)
+     args = parser.parse_args()
+ 
++    if args.runtime == "copilot":
++        _require_copilot_ready()
++
+     session_usd, task_usd = default_limits(
+         planned=bool(
+             args.full or args.quick or args.task or args.continue_run_id
+@@ -1516,6 +1685,14 @@ def main() -> int:
+     runs_root = project_runs_root(project_root) if project_root else None
+     runs_dir = runs_root or (ROOT / "pipeline-runs" / "developer")
+ 
++    if args.check_autostart:
++        print("off" if autostart_opt_out(repo_root) else "on")
++        return 0
++
++    if args.status is not None:
++        run_id = None if args.status == "__all__" else args.status
++        return _print_status(runs_dir, run_id)
++
+     if args.report_miss_run_id:
+         if args.continue_run_id:
+             parser.error("--report-miss cannot be combined with --continue")
+@@ -1545,6 +1722,10 @@ def main() -> int:
+                 "Next:    python3 tools/pipeline.py --continue "
+                 f"{result['run_id']} --yes   (or --no)"
+             )
++        if result["status"] in {"DONE", "STOPPED"} or result["status"].startswith(
++            "WAITING_FOR_"
++        ):
++            _notify_desktop(result["run_id"], result["status"])
+         return 0
+ 
+     if args.continue_run_id:
+@@ -1585,6 +1766,8 @@ def main() -> int:
+ 
+     run_id = result["run_id"]
+     run_dir = runs_dir / run_id
++    if result["status"] in {"DONE", "STOPPED"}:
++        _maybe_auto_propose_rule(ROOT, adapter, run_dir, result)
+     print(f"Run ID:  {run_id}")
+     print(f"Status:  {result['status']}")
+     print(f"Runtime: {result['runtime']} ({result['model']})")
+@@ -1597,7 +1780,9 @@ def main() -> int:
+         print("         move each into pipeline-checks/developer/cases/case_<run-id>, run")
+         print("         tools/checksum.py --write pipeline-checks/developer, commit, then:")
+         print(f"         python3 tools/pipeline.py --continue {round_state['run_id']} --yes")
+-    elif round_state["status"] == "WAITING_FOR_APPROVAL":
++    elif round_state["status"] == "WAITING_FOR_APPROVAL" and round_state.get(
++        "improvement_proposal"
++    ):
+         print(f"Improve: {round_state['improvement_proposal']['summary']}")
+         print(f"         python3 tools/pipeline.py --continue {round_state['run_id']} --yes|--no")
+     if result["status"] == "WAITING_FOR_GO":
+@@ -1605,9 +1790,14 @@ def main() -> int:
+         print(f"Task:    {run_dir / 'task.json'}")
+         summary = result.get("plan_summary")
+         if summary:
++            cap_text = (
++                f"${summary['max_task_usd']:.2f}"
++                if summary["max_task_usd"] is not None
++                else "no cap set"
++            )
+             print(
+                 f"Scope:   {summary['features']} feature(s), {summary['stories']} story/ies, "
+-                f"{summary['tasks']} task(s) | max total spend ${summary['max_task_usd']:.2f}"
++                f"{summary['tasks']} task(s) | max total spend {cap_text}"
+             )
+         again = f" --project {shlex.quote(str(project_root))}" if project_root else ""
+         print(f"Next:    python3 tools/pipeline.py --continue {run_id}{again} --yes   (or --no)")
+@@ -1615,12 +1805,21 @@ def main() -> int:
+         again = f" --project {shlex.quote(str(project_root))}" if project_root else ""
+         print(f"Reason:  the change needs files the plan did not list: {result['out_of_scope']}")
+         print(f"Next:    python3 tools/pipeline.py --continue {run_id}{again} --yes   (or --no)")
++    elif result["status"] == "WAITING_FOR_APPROVAL" and result.get("rule_proposal"):
++        rp = result["rule_proposal"]
++        print(f"Role:    {rp['role']}")
++        print(f"Rule:    {rp['rule']}")
++        print(f"Summary: {rp['summary']}")
++        again = f" --project {shlex.quote(str(project_root))}" if project_root else ""
++        print(f"Next:    python3 tools/pipeline.py --continue {run_id}{again} --yes   (or --no)")
+     elif result["status"] == "DONE":
+         print(f"Branch:  {result['branch']} (ready for `git merge {result['branch']}`)")
+         if result.get("modified_existing_tests"):
+             print(f"Notice:  Modified existing test files: {result['modified_existing_tests']}")
+     elif result["status"] == "STOPPED":
+         print(f"Reason:  {result.get('stop_reason')}")
++    if result["status"] in {"DONE", "STOPPED"} or result["status"].startswith("WAITING_FOR_"):
++        _notify_desktop(run_id, result["status"])
+     return 0 if result["status"] != "STOPPED" else 1
+ 
+ 
+diff --git a/tools/runtimes.py b/tools/runtimes.py
+index 47d55b4..1347289 100644
+--- a/tools/runtimes.py
++++ b/tools/runtimes.py
+@@ -41,6 +41,10 @@ class InfraError(RuntimeStoppedError):
+     """The session could not run (login, CLI, provider). Not the agent's failure."""
+ 
+ 
++class SessionBudgetExceeded(RuntimeStoppedError):
++    """The session itself hit its own budget/credit cap, not a generic failure."""
++
++
+ INFRA_MARKERS = (
+     "not logged in",
+     "please run /login",
+@@ -51,11 +55,30 @@ INFRA_MARKERS = (
+     "connection error",
+ )
+ 
++CREDIT_LIMIT_MARKERS = (
++    "--max-ai-credits",
++    "credit limit",
++    "credit cap",
++    "usage limit",
++    "ai credits",
++)
++
+ 
+ def _upstream_proxy() -> str | None:
+     return os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy")
+ 
+ 
++def _read_copilot_credits(usage_file: Path) -> float:
++    """Best-effort read of a Copilot session's already-spent credits."""
++    if not usage_file.is_file():
++        return 0.0
++    try:
++        u = json.loads(usage_file.read_text(encoding="utf-8"))
++        return float(u.get("totalPremiumRequestCost") or 0.0)
++    except (json.JSONDecodeError, ValueError):
++        return 0.0
++
++
+ def _refuse_links(root: Path, path: Path) -> None:
+     """The session can write under `root`; the host must not follow a link planted there."""
+     for part in (path, *path.parents):
+@@ -298,7 +321,8 @@ class ClaudeAdapter:
+             error = InfraError if infra else RuntimeStoppedError
+             raise stopped_error(role, envelope, detail, error)
+         if envelope.get("subtype") == "error_max_budget_usd":
+-            raise RuntimeStoppedError(f"budget_exceeded ({role}): cap ${self.budget_usd:.2f}")
++            detail = f"cap ${self.budget_usd:.2f}"
++            raise stopped_error(role, envelope, detail, SessionBudgetExceeded)
+ 
+         raw_text = str(envelope.get("result") or "")
+         structured_obj: dict[str, Any] | None = None
+@@ -507,9 +531,12 @@ class CopilotAdapter:
+                 "copilot_not_authenticated: Run `copilot` -> `/login` and set COPILOT_GITHUB_TOKEN."
+             )
+         if proc.returncode != 0:
+-            raise RuntimeStoppedError(
+-                f"copilot_exit_{proc.returncode} ({role}): {combined.strip()[:400]}"
+-            )
++            detail = f"copilot_exit_{proc.returncode} ({role}): {combined.strip()[:400]}"
++            if any(marker in combined.lower() for marker in CREDIT_LIMIT_MARKERS):
++                error = SessionBudgetExceeded(detail)
++                error.cost_usd = _read_copilot_credits(usage_file)
++                raise error
++            raise RuntimeStoppedError(detail)
+ 
+         raw_text = proc.stdout.strip()
+         structured_obj: dict[str, Any] | None = None

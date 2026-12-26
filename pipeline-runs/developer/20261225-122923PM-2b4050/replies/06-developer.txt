@@ -1,0 +1,6 @@
+Both scope gaps are resolved:
+
+1. **`tests/test_build_loop_unified.py`** (new) — proves `_execute_build_phase` and `_execute_tree_build_phase` both resolve to the same `_run_attempt_loop` function object (via spy + `__globals__` identity check), proves a flat run and an equivalent single-feature/story/task tree run produce identical ordered `[role, resume]` call sequences, and adds failure-case tests for `MAX_FIX_TRIES` exhaustion (flat task and tree's last task, both STOPPED with partial work saved) and out-of-scope writes (both paths pausing at `WAITING_FOR_SCOPE`).
+2. **`docs/04-pipeline-plan.md`** — the stale `Open defects: ISS-0038 (...)` line is updated to state the defect is fixed via the shared `_run_attempt_loop` helper; no other sentence changed.
+
+Full existing pytest suite (now 6 more tests) and `ruff check .` both pass.

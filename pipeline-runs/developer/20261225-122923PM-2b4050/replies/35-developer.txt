@@ -1,0 +1,6 @@
+All checks pass. Summary of changes:
+
+- `tools/pipeline.py`: added `_require_copilot_ready()`, which checks `shutil.which("copilot")` and a non-empty/non-whitespace `COPILOT_GITHUB_TOKEN`, exiting 1 with a clear message on either failure; wired it into `main()` right after argument parsing, gated on `args.runtime == "copilot"`.
+- `tests/test_copilot_preflight.py` (new): covers missing CLI, missing/whitespace token, successful pass-through to `build_adapter`, and confirms `--runtime claude` never triggers the check.
+
+Full test suite and `ruff check .` both pass.

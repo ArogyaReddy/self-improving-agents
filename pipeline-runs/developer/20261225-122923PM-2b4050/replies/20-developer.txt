@@ -1,0 +1,11 @@
+The full suite passed (only pre-existing host-skipped tests), and `ruff check .` passed clean. I'll let the duplicate background pytest run finish on its own without further action needed.
+
+## Summary
+
+Added a `--status` CLI flag to `tools/pipeline.py`:
+- `--status` (no arg) lists every run under the runs directory with run ID, status, and total cost, reading only `state.json` files on disk.
+- `--status <run-id>` prints that run's full detail (status, runtime/model, cost, call count, branch or stop-reason).
+- Handled before any adapter is built, so no agent session ever starts.
+- Missing/empty runs directory exits 0 with an empty listing; unknown run ID prints `Unknown run: <id>` to stderr and exits 1, no traceback.
+
+Added `tests/test_status_command.py` covering listing, detail view, unknown run, empty/missing runs dir, live-vs-later field parity, and that no `FakeRuntimeAdapter`/adapter is ever constructed for `--status` paths. Full `pytest` suite and `ruff check .` both pass.

@@ -1,0 +1,13 @@
+All tests pass and ruff is clean.
+
+## Summary
+
+Implemented auto-resume on session budget caps and made the total-spend cap opt-in in `tools/pipeline.py`:
+
+- Added `MAX_BUDGET_RESUMES = 3` and a `_call_with_budget_resume` helper that catches `SessionBudgetExceeded`, records each resumed attempt's partial spend via `_record_call`, and retries the same session up to `MAX_BUDGET_RESUMES` times before re-raising (letting the existing `RuntimeStoppedError`/`_finalize_stopped` path handle it as `STOPPED`).
+- Wired all 7 agent-call sites in `pipeline.py` (planner, analyzer, planner-fix, analyzer-fix, developer, reviewer, tester) through this helper.
+- `default_limits()` now returns `(session_cap, None)` for the task cap; `_record_call` and every `max_task_usd` parameter became `float | None`, so a run only stops on `task_budget_exceeded` when `--max-task-usd` is passed explicitly.
+- Fixed `main()`'s WAITING_FOR_GO summary print to show `"no cap set"` instead of crashing on `None:.2f`.
+- Updated `tests/test_project_limits.py`'s affected assertion and added `tests/test_spend_cap_resume.py` covering auto-resume success/exhaustion and the opt-in task cap (including two end-to-end `main()` tests for the "no cap set" / "$12.50" summary print).
+
+Full `pytest` suite and `ruff check .` both pass.

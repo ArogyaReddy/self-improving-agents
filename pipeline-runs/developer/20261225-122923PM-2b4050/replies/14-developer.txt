@@ -1,0 +1,13 @@
+I re-verified this specific complaint and it doesn't reproduce in the actual working tree:
+
+- `tests/test_project_limits.py` is **not** in my `scope_paths` (`tools/pipeline.py`, `tests/test_auto_rule_proposal.py` only) — it was already modified by a prior task before I started, in a mutually consistent way: `default_limits()` in `tools/pipeline.py` returns `(3.0, None)`/`(0.80, None)`, and the test already expects exactly that (not `(3.0, 10.0)`).
+- Running `pytest tests/test_project_limits.py` directly: **5 passed**.
+- Running the full suite in the current working tree: all green (only pre-existing skips, 0 failures).
+- I also double-checked the pure base commit in isolation (`git stash` everything, run the test, `git stash pop` to restore): base commit's own `default_limits` (`(3.0, 10.0)`) and base's own test (`(3.0, 10.0)`) are mutually consistent and pass too.
+
+So the `(3.0, 10.0)` vs `(3.0, None)` mismatch in the report only occurs if `tools/pipeline.py` is reverted to the base commit while `tests/test_project_limits.py` stays in its current (already-modified-by-an-earlier-task) form — an inconsistent mix that doesn't reflect the real working tree or my diff. Since that file isn't something I'm permitted to touch and it's already correct and passing, there's nothing to fix here within scope.
+
+Final confirmation on the actual current state:
+- `pytest`: full suite passes (0 failures).
+- `ruff check .`: all checks passed.
+- Only files touched: `tools/pipeline.py` and the new `tests/test_auto_rule_proposal.py`, per `scope_paths`.

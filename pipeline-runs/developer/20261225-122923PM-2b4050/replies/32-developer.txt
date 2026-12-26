@@ -1,0 +1,8 @@
+## Summary
+
+Fixed both reported issues:
+
+1. **`tools/build_plugin.py`**: `build()` now checks `dest`'s pre-existing nested contents (`dest/plugins`, `plugin_dir`, `agents_dir`, `skills_dir`, `hooks_dir`, `lib_dir`, `.claude-plugin` dirs) for an escaping symlink via `_ensure_no_escaping_symlink`, before any file is written — matching the protection `install_copilot_kit()` already had. Generalized the helper's error wording ("Refusing to write...") since it's now shared by both paths.
+2. **`tests/test_build_plugin.py`**: added two tests to `BuildSafetyTests` mirroring `test_copilot_kit_install.py`'s nested-symlink coverage — a symlink planted at `dest/plugins`, and one nested deeper at `dest/plugins/axon-pipeline/lib` — both asserting `BuildError` is raised and nothing is written outside or under the escaping path.
+
+`pytest` (full suite) and `ruff check .` both pass clean.

@@ -1,1 +1,64 @@
-[]
+[
+  {
+    "kind": "script-failure",
+    "message": "agent_error (developer): You've hit your session limit \u00b7 resets 2:30pm (America/New_York)",
+    "location": "pipeline",
+    "source": "pipeline"
+  },
+  {
+    "kind": "test-gap",
+    "message": "Acceptance criteria require a new direct test proving the shared _run_attempt_loop helper backs both the flat and tree build phases, with a flat run and an equivalent tree run (given identical fakes) producing the same ordered call sequence, plus failure-case tests for MAX_FIX_TRIES exhaustion and WAITING_FOR_SCOPE for both paths. scope_paths explicitly names tests/test_build_loop_unified.py, and the task states every task must add a direct test under tests/. No such file was created, and no existing test file was extended to cover this (grep for _run_attempt_loop/build_loop_unified in tests/ finds nothing). The refactor is otherwise unverified by any new test.",
+    "location": "tests/test_build_loop_unified.py (missing)",
+    "try": 1,
+    "source": "reviewer"
+  },
+  {
+    "kind": "missed-requirement",
+    "message": "docs/04-pipeline-plan.md's Progress tracker still contains the stale line 'Open defects: ISS-0038 (the story build loop copies the flat build loop).' even though tools/pipeline.py was refactored in this change to unify the flat and tree build loops into one shared _run_attempt_loop helper, resolving ISS-0038. The plan step explicitly calls for removing/correcting this line, and the doc is in scope_paths, but it was left completely unmodified.",
+    "location": "docs/04-pipeline-plan.md:22",
+    "try": 1,
+    "source": "reviewer"
+  },
+  {
+    "kind": "broke-existing",
+    "message": "Base-commit tests failed:\n...................s.s............s....ssss............................. [ 35%]\n.............................ssssssssssssssssssssssssssssssssssss...F.ss [ 70%]\nssssssss.s.....s..................s....................s....s            [100%]\n=================================== FAILURES ===================================\n___ LimitTests.test_planned_runs_get_room_to_finish_and_lite_runs_stay_cheap ___\n\nself = <test_project_limits.LimitTests testMethod=test_planned_runs_get_room_to_finish_and_lite_runs_stay_cheap>\n\n    def test_planned_runs_get_room_to_finish_and_lite_runs_stay_cheap(self) -> None:\n>       self.assertEqual(default_limits(planned=True), (3.0, 10.0))\nE       AssertionError: Tuples",
+    "location": "tests/",
+    "try": 1,
+    "source": "script"
+  },
+  {
+    "kind": "broke-existing",
+    "message": "Base-commit tests failed:\n...................s.s............s....ssss............................. [ 35%]\n.............................ssssssssssssssssssssssssssssssssssss...F.ss [ 70%]\nssssssss.s.....s..................s....................s....s            [100%]\n=================================== FAILURES ===================================\n___ LimitTests.test_planned_runs_get_room_to_finish_and_lite_runs_stay_cheap ___\n\nself = <test_project_limits.LimitTests testMethod=test_planned_runs_get_room_to_finish_and_lite_runs_stay_cheap>\n\n    def test_planned_runs_get_room_to_finish_and_lite_runs_stay_cheap(self) -> None:\n>       self.assertEqual(default_limits(planned=True), (3.0, 10.0))\nE       AssertionError: Tuples",
+    "location": "tests/",
+    "try": 2,
+    "source": "script"
+  },
+  {
+    "kind": "test-gap",
+    "message": "Acceptance criterion 1 requires that a run which 'had its scope hand-extended by the Manager' automatically proposes a rule (via the `state.get(\"scope_extended\")` branch in `_maybe_auto_propose_rule`). The new tests/test_auto_rule_proposal.py only exercises the STOPPED and recorded-finding triggers (plus the clean-DONE negative case, advisor-failure case, --report-miss-after-auto, and repeated --continue case); there is no test that drives a run through a Manager-approved WAITING_FOR_SCOPE extension to a clean DONE (zero findings) and asserts it still ends WAITING_FOR_APPROVAL with a rule proposal. tests/test_scope_checkpoint.py (which covers scope extension) calls run_pipeline_continue directly rather than through main(), so it never exercises the auto-propose code path at all. This third, explicitly-named trigger in the acceptance criteria has no direct test proving it end-to-end.",
+    "location": "tests/test_auto_rule_proposal.py",
+    "try": 1,
+    "source": "reviewer"
+  },
+  {
+    "kind": "stale-state",
+    "message": "docs/04-pipeline-plan.md's Progress tracker header was bumped to 'updated 2026-12-25' and rows 5/6 were revised to reflect new work, but row 7 ('Starts without /pipeline ... with an opt-out') is left as '\u274c Not started' even though pipeline/hooks/pipeline-autostart.sh, autostart_opt_out(), --check-autostart, and tests/test_autostart.py were all added/verified in this same change. The tracker should be updated to at least 'Built' (with any caveats, e.g. that a hook can only inject context, not force a tool call, and that it is not yet wired into a live .claude/settings.json hooks registration) so the Manager isn't misled into thinking no work happened on item 7.",
+    "location": "docs/04-pipeline-plan.md:17",
+    "try": 1,
+    "source": "reviewer"
+  },
+  {
+    "kind": "missed-requirement",
+    "message": "tools/build_plugin.py's build() only guards against dest itself being a symlink and dest's parent chain escaping via a symlink (_ensure_dest_is_safe). It never checks pre-existing nested contents inside dest (plugin_dir/agents, hooks, lib, etc.) the way install_copilot_kit does for every nested .github subpath via _ensure_no_escaping_symlink. If a destination already contains e.g. dest/plugins (or dest/plugins/axon-pipeline/lib) planted as a symlink escaping the destination root, build()'s dest.mkdir(parents=True, exist_ok=True)/shutil.copytree(..., dirs_exist_ok=True) calls will silently follow it and write outside the destination root. This contradicts the acceptance criterion '...or whose existing contents include, a symlink escaping the destination root is refused before any file is written', which is explicitly satisfied for install_copilot_kit (with a dedicated nested-symlink test) but not for the Claude plugin build() path.",
+    "location": "tools/build_plugin.py:142-221 (build); missing equivalent of _ensure_no_escaping_symlink for plugin_dir/agents_dir/hooks_dir/lib_dir",
+    "try": 1,
+    "source": "reviewer"
+  },
+  {
+    "kind": "test-gap",
+    "message": "tests/test_build_plugin.py's BuildSafetyTests only covers a destination that is itself a symlink and a destination whose parent escapes via a symlink; there is no test planting an escaping symlink among dest's pre-existing nested contents (mirroring test_copilot_kit_install.py's 'escaping symlink nested under .github' test), so the gap above is untested.",
+    "location": "tests/test_build_plugin.py:155-207 (BuildSafetyTests)",
+    "try": 1,
+    "source": "reviewer"
+  }
+]

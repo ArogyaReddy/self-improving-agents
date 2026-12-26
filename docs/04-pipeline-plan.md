@@ -11,11 +11,11 @@ The one place for what is done and what is left. An item is Done only when its "
 | 1 | Seven roles in one flow, you approve and merge | A real task goes from goal to merged branch | ✅ Done |
 | 2 | Claude Code CLI and VS Code, from this repo | A real run finishes on each | ✅ Done |
 | 3 | Other git projects (`--project`) | A real run delivers a branch there | ✅ Done (small tasks on Axon) |
-| 4 | Features, stories and tasks planning (3.2a) | A plan with 2 or more stories is built by real agents | ⚠️ Built, tested with stand-in agents only |
+| 4 | Features, stories and tasks planning (3.2a) | A plan with 2 or more stories is built by real agents | ✅ Done: run 20261225-122923PM-2b4050 built 12 tasks in 7 stories, with one bug fixed by hand (ISS-0039) and one restart after an account limit |
 | 5 | Learning from misses (3.6) | Every stopped, failed or hand-fixed run proposes a rule without being reported | ⚠️ Built, tested with a stand-in `FakeRuntimeAdapter` only, not a live agent round |
 | 6 | Progress and status | One status command, and a notification when a run pauses or ends | ⚠️ Built: `--status` and the pause/end desktop notification are both in, tested with a mocked notifier only, not yet seen on a person's own desktop |
 | 7 | Starts without `/pipeline` | An ordinary build request starts it, with an opt-out | ⚠️ Built and tested with a fake runtime against temporary projects: `pipeline/hooks/pipeline-autostart.sh`, `autostart_opt_out()` and `--check-autostart` are in, but the hook only injects mandatory context (it cannot force a tool call); proving it with a live agent session in a real external project still needs a person |
-| 8 | Plugin: install once, use anywhere (`05-axon-pipeline-plugin-plan.md`) | Installed from the marketplace and run in another project | ⚠️ Built and tested with a fake runtime against temporary projects: `tools/build_plugin.py`'s `build()` (Claude Code plugin bundle) and `install_copilot_kit()` (Copilot's `.github/`-based equivalent) both run a lite task to `DONE` from their own vendored `lib/`; proving it with a live agent session in a real external project, and publishing to the shared axon marketplace, both still need a person |
+| 8 | Plugin: install once, use anywhere (`05-axon-pipeline-plugin-plan.md`) | Installed from the marketplace and run in another project | ⚠️ Built (`tools/build_plugin.py`); passes `claude plugin validate`; not yet installed and run in another project |
 | 9 | Copilot CLI | A real run finishes with `--runtime copilot` | ❌ Not yet run — see the ordered checklist in section 8 (steps 1–3) |
 | 10 | Copilot in VS Code and VS Code Insiders | A real run started from each window | ❌ Not yet tested — see the ordered checklist in section 8 (steps 5–6) |
 

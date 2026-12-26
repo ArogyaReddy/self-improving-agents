@@ -1,0 +1,6 @@
+All changes are within scope. Tests pass and `ruff check .` is clean.
+
+Summary:
+- Updated the Progress tracker row for "Learning from misses (3.6)" in `docs/04-pipeline-plan.md` to truthfully state it's built and tested only with a stand-in `FakeRuntimeAdapter`, not a live agent round.
+- Added a paragraph to `pipeline/skills/pipeline/SKILL.md`'s "Report a miss" section documenting the automatic rule-proposal behavior alongside the existing `--report-miss` command.
+- Added matching assertions to `tests/test_pipeline_skill_docs.py` for the new wording.

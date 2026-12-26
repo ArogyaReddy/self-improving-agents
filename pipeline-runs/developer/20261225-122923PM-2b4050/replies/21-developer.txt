@@ -1,0 +1,8 @@
+Implementation is complete, within scope (`tools/pipeline.py`, `docs/04-pipeline-plan.md`, `tests/test_notify.py` only). Summary:
+
+- Added `_notify_desktop(run_id, status)` in `tools/pipeline.py`: no-ops if `osascript` isn't on `PATH`, otherwise fires a best-effort `osascript display notification` with a 5s timeout, swallowing any exception so it can never affect the run's outcome.
+- Wired it into `main()` exactly once at both exit points that report a final/paused run status (the primary run result and the `--report-miss` result), gated on `DONE`, `STOPPED`, or any `WAITING_FOR_*` status.
+- Added `tests/test_notify.py` covering the helper in isolation (fires correctly, no-ops without `osascript`, swallows a raising call) plus end-to-end `main()` runs (via `FakeRuntimeAdapter`) proving exactly-once notification for `DONE`, `STOPPED`, and a `WAITING_FOR_GO` pause, that a missing/failing `osascript` never changes the run's own outcome or exit code, and that a `KeyboardInterrupt` mid-run fires no notification.
+- Updated the Progress tracker row 6 in `docs/04-pipeline-plan.md` to state `--status` and the pause/end notification are both built and tested (not yet manually observed on a desktop), without touching any other row.
+
+`pytest` (full suite) and `ruff check .` both pass.

@@ -5,14 +5,14 @@
 **Max total spend:** $25.00
 
 ## Tree
-- [ ] Feature: Shared build loop (ISS-0038)
-  - [ ] Story: Unify the flat and tree build loops into one implementation
+- [x] Feature: Shared build loop (ISS-0038)
+  - [x] Story: Unify the flat and tree build loops into one implementation
     - AC: tools/pipeline.py contains exactly one Developer/checks/Reviewer/Tester retry-loop implementation shared by _execute_build_phase and _execute_tree_build_phase (no duplicated attempt-loop code block).
     - AC: The full existing pytest suite passes unmodified, with no change to any existing test's expected behaviour.
     - AC: A new direct test proves the shared helper backs both code paths and that a flat run and an equivalent tree run, given identical fakes, produce the same ordered call sequence.
     - AC: Failure case: a task whose script checks never pass within MAX_FIX_TRIES still ends the whole run STOPPED with partial work saved, identically for a flat task and for a tree's last task.
     - AC: Failure case: an out-of-scope file written by the Developer still pauses the run at WAITING_FOR_SCOPE for both paths, unchanged.
-    - [ ] Task 1: Extract one shared Developer/checks/Reviewer/Tester loop for flat and tree tasks
+    - [x] Task 1: Extract one shared Developer/checks/Reviewer/Tester loop for flat and tree tasks
       - AC: tools/pipeline.py has exactly one implementation of the Developer-attempt / script-checks / scope-wait / Reviewer / Tester retry loop, called from both _execute_build_phase and _execute_tree_build_phase.
       - AC: The shared helper takes an explicit parameter for what the Reviewer/Tester review against (the single task's own acceptance_criteria for a flat run or the story's _story_task_plan for a tree run), so today's review-scope difference between the two paths is preserved exactly, not merged away.
       - AC: The full existing pytest suite (tests/test_loop.py, tests/test_plan_tree.py, tests/test_pipeline.py, tests/test_scope_checkpoint.py, tests/test_project_run.py and the rest) passes unmodified.
@@ -23,15 +23,15 @@
       - scope: `tools/pipeline.py`
       - scope: `tests/test_build_loop_unified.py`
       - scope: `docs/04-pipeline-plan.md`
-- [ ] Feature: Spend caps that never stop work
-  - [ ] Story: A session budget cap triggers an automatic resume, never a stop by itself
+- [x] Feature: Spend caps that never stop work
+  - [x] Story: A session budget cap triggers an automatic resume, never a stop by itself
     - AC: A session hitting its own spend cap is resumed automatically on the same session id rather than stopping the run, up to MAX_BUDGET_RESUMES, with MAX_FIX_TRIES for Reviewer/Tester feedback unaffected.
     - AC: Total spend is accumulated and displayed/stored after every session, including a resumed one, whether or not a total cap is set.
     - AC: default_limits()'s second element (the total task cap) is None by default; a run only stops for an exceeded total spend when the Manager passed --max-task-usd explicitly.
     - AC: Every place in tools/pipeline.py that formats max_task_usd for display (including main()'s own WAITING_FOR_GO summary print) handles a None value without raising, printing a plain 'no cap set' instead of a dollar amount.
     - AC: Failure case: a session that keeps hitting its own cap past MAX_BUDGET_RESUMES still ends the run STOPPED with partial work saved.
     - AC: Failure case: an explicit --max-task-usd is still enforced even when every individual session stayed under its own per-session cap.
-    - [ ] Task 2: Distinguish a session's own spend-cap stop with a dedicated exception
+    - [x] Task 2: Distinguish a session's own spend-cap stop with a dedicated exception
       - AC: tools.runtimes.SessionBudgetExceeded is a subclass of RuntimeStoppedError carrying the session's already-spent cost on .cost_usd.
       - AC: ClaudeAdapter.run_role raises SessionBudgetExceeded (not the plain base class) when the CLI envelope's subtype is error_max_budget_usd, with .cost_usd equal to the envelope's total_cost_usd.
       - AC: CopilotAdapter.run_role raises SessionBudgetExceeded when its combined stdout/stderr indicates the --max-ai-credits cap was hit (e.g. mentions of a credit or usage limit), and a plain RuntimeStoppedError for every other non-zero exit.
@@ -40,7 +40,7 @@
       - AC: Failure case: a Copilot non-zero exit with ordinary error text (no credit/limit wording) still raises the plain RuntimeStoppedError, not SessionBudgetExceeded.
       - scope: `tools/runtimes.py`
       - scope: `tests/test_runtimes.py`
-    - [ ] Task 3: Auto-resume on a session budget cap and make the total-spend cap opt-in only
+    - [x] Task 3: Auto-resume on a session budget cap and make the total-spend cap opt-in only
       - AC: A session that raises SessionBudgetExceeded is resumed automatically on the same session id, and the run's stored total_cost_usd includes that session's spend both before and after the resume.
       - AC: No run stops solely because a session hit its own budget/credit cap, up to MAX_BUDGET_RESUMES consecutive hits on the same call; MAX_FIX_TRIES for Reviewer/Tester feedback is unaffected and still applies on top.
       - AC: default_limits()'s second element (the total task cap) is None by default; a run only ends STOPPED for task_budget_exceeded when the Manager passed --max-task-usd explicitly on the command line.
@@ -55,14 +55,14 @@
       - scope: `tests/test_scope_checkpoint.py`
       - scope: `tests/test_plan_tree.py`
       - scope: `tests/test_spend_cap_resume.py`
-- [ ] Feature: Automatic learning from every stopped, failed or hand-fixed run
-  - [ ] Story: Propose a rule automatically; the Manager still decides
+- [x] Feature: Automatic learning from every stopped, failed or hand-fixed run
+  - [x] Story: Propose a rule automatically; the Manager still decides
     - AC: Every run that ends STOPPED, ends with at least one recorded finding, or had its scope hand-extended by the Manager automatically proposes exactly one Advisor rule and pauses WAITING_FOR_APPROVAL, with no --report-miss call.
     - AC: A run with zero findings, not stopped, and no scope extension ends normally (DONE) with no rule proposal and no extra pause.
     - AC: tools/pipeline.py main()'s summary output never raises an exception when printing a run that is WAITING_FOR_APPROVAL for an auto-proposed rule.
     - AC: The Progress tracker row for 'Learning from misses (3.6)' and pipeline/skills/pipeline/SKILL.md both describe the automatic-proposal behaviour truthfully.
     - AC: Failure case: calling --continue twice in a row on the same already-resolved auto-proposal never re-triggers a second proposal.
-    - [ ] Task 4: Auto-propose an Advisor rule for every stopped, failed or hand-fixed run
+    - [x] Task 4: Auto-propose an Advisor rule for every stopped, failed or hand-fixed run
       - AC: Every run that ends STOPPED, ends with at least one recorded finding, or had its scope hand-extended by the Manager automatically proposes exactly one Advisor rule and pauses WAITING_FOR_APPROVAL, with no --report-miss call needed.
       - AC: A run with zero findings, not stopped, and no scope extension ends normally (DONE) with no rule proposal and no extra pause.
       - AC: The Manager's --continue <run-id> --yes|--no on an auto-proposed rule behaves identically to today's manually reported one (writes pipeline/rules/<role>.md on yes via approve_rule, logs to pipeline-rejected-changes/rules.md on no via reject_rule).
@@ -72,7 +72,7 @@
       - AC: Failure case: calling --continue twice in a row on the same already-resolved auto-proposal never re-triggers a second proposal.
       - scope: `tools/pipeline.py`
       - scope: `tests/test_auto_rule_proposal.py`
-    - [ ] Task 5: Document the automatic rule-proposal behaviour
+    - [x] Task 5: Document the automatic rule-proposal behaviour
       - AC: The Progress tracker row for 'Learning from misses (3.6)' in docs/04-pipeline-plan.md reflects the automatic-proposal behaviour built in the previous task, truthfully: built and tested with a stand-in FakeRuntimeAdapter, not claiming a live-agent-verified state beyond what was actually run.
       - AC: pipeline/skills/pipeline/SKILL.md documents that a rule is now proposed automatically whenever a run stops, needs a fix, or has its scope hand-extended, in addition to the existing --report-miss command.
       - AC: No other row or section of docs/04-pipeline-plan.md changes.
@@ -80,14 +80,14 @@
       - scope: `docs/04-pipeline-plan.md`
       - scope: `pipeline/skills/pipeline/SKILL.md`
       - scope: `tests/test_pipeline_skill_docs.py`
-- [ ] Feature: Visible pipeline status and notifications
-  - [ ] Story: One status command and a pause/end notification
+- [x] Feature: Visible pipeline status and notifications
+  - [x] Story: One status command and a pause/end notification
     - AC: python3 tools/pipeline.py --status lists every run under the runs directory with its status and total cost, starting no agent session.
     - AC: python3 tools/pipeline.py --status <run-id> prints that one run's full detail without starting a new session.
     - AC: A notification is sent exactly once whenever main() finishes with DONE, STOPPED, or any WAITING_FOR_* pause status, naming the run id and status.
     - AC: docs/04-pipeline-plan.md's Progress tracker row for 'Progress and status' reflects that both pieces are now built.
     - AC: Failure case: --status <run-id> for a run ID that does not exist on disk prints a clear message and exits non-zero without a traceback.
-    - [ ] Task 6: Add a --status command listing and detailing runs
+    - [x] Task 6: Add a --status command listing and detailing runs
       - AC: python3 tools/pipeline.py --status lists every run under the runs directory with its status and total cost, starting no agent session.
       - AC: python3 tools/pipeline.py --status <run-id> prints that one run's full detail (status, cost, calls, branch/stop-reason as applicable) without starting a new session.
       - AC: The same fields are shown whether a run just finished live or is inspected later via --status.
@@ -95,7 +95,7 @@
       - AC: Failure case: --status with an empty or missing runs directory (no run has ever happened) exits 0 with an empty listing, not an error.
       - scope: `tools/pipeline.py`
       - scope: `tests/test_status_command.py`
-    - [ ] Task 7: Notify when a run pauses or ends, and update the Progress tracker
+    - [x] Task 7: Notify when a run pauses or ends, and update the Progress tracker
       - AC: A notification is sent exactly once whenever main() finishes with DONE, STOPPED, or any WAITING_FOR_* pause status, naming the run id and status.
       - AC: A machine with no osascript (or not on macOS) runs the pipeline to the same DONE/STOPPED/pause result with no notification attempt and no error.
       - AC: docs/04-pipeline-plan.md's Progress tracker row for 'Progress and status' states both --status and the pause/end notification are now built, truthfully (tested, not yet manually observed on a person's own desktop).
@@ -105,14 +105,14 @@
       - scope: `tools/pipeline.py`
       - scope: `docs/04-pipeline-plan.md`
       - scope: `tests/test_notify.py`
-- [ ] Feature: Automatic pipeline start enforced by a hook, with an opt-out
-  - [ ] Story: Ship a hook that enforces autostart, not just instructions
+- [x] Feature: Automatic pipeline start enforced by a hook, with an opt-out
+  - [x] Story: Ship a hook that enforces autostart, not just instructions
     - AC: tools.pipeline.autostart_opt_out(repo_root) returns True exactly when a .pipeline-no-autostart marker exists at repo_root or PIPELINE_AUTOSTART is 0/false (case-insensitive), and False otherwise.
     - AC: python3 tools/pipeline.py --check-autostart prints 'on' or 'off' and exits 0, starting no agent session.
     - AC: pipeline/hooks/pipeline-autostart.sh reads a UserPromptSubmit-shaped JSON payload from stdin and, when autostart is not opted out for the payload's cwd, writes JSON on stdout carrying mandatory additional context instructing the model to invoke /pipeline for an ordinary build/fix/feature request before writing code itself; when opted out, it exits 0 with no such output.
     - AC: pipeline/skills/pipeline/SKILL.md documents both the hook and the opt-out mechanism, and plainly states what a hook can and cannot enforce.
     - AC: Failure case: a project with the opt-out marker present never receives the hook's additional context, verified directly against the script's own stdin/stdout contract.
-    - [ ] Task 8: Add the autostart opt-out helper and the UserPromptSubmit hook script
+    - [x] Task 8: Add the autostart opt-out helper and the UserPromptSubmit hook script
       - AC: tools.pipeline.autostart_opt_out(repo_root) returns True exactly when a .pipeline-no-autostart file exists at repo_root or the PIPELINE_AUTOSTART env var is '0' or 'false' (case-insensitive), and False otherwise.
       - AC: python3 tools/pipeline.py --check-autostart prints 'on' or 'off' and exits 0, starting no agent session.
       - AC: pipeline/hooks/pipeline-autostart.sh is a standalone, executable script (no import of tools/pipeline.py required) that reads a JSON object from stdin with at least a cwd field, checks for a .pipeline-no-autostart file at that cwd or PIPELINE_AUTOSTART=0/false in its own environment, and on stdout emits a JSON object carrying mandatory additional context about using /pipeline for an ordinary build/fix/feature request when not opted out, or exits 0 with empty stdout when opted out.
@@ -124,15 +124,15 @@
       - scope: `pipeline/hooks/pipeline-autostart.sh`
       - scope: `pipeline/skills/pipeline/SKILL.md`
       - scope: `tests/test_autostart.py`
-- [ ] Feature: Plugin: install once, use anywhere
-  - [ ] Story: Build a self-contained installable plugin and prove it runs standalone
+- [x] Feature: Plugin: install once, use anywhere
+  - [x] Story: Build a self-contained installable plugin and prove it runs standalone
     - AC: tools/build_plugin.py builds a Claude Code plugin bundle (a .claude-plugin/plugin.json manifest, a local .claude-plugin/marketplace.json listing it, agents/, skills/, a hooks/hooks.json wiring in pipeline/hooks/pipeline-autostart.sh, and a vendored copy of the tools/ and pipeline/ this run needs) into any destination path given on the command line.
     - AC: A test builds that bundle into a temporary folder and, importing only the vendored copy of tools/pipeline.py found there, runs a lite pipeline task with a FakeRuntimeAdapter against a freshly created temporary git project, reaching DONE.
     - AC: tools/build_plugin.py also installs a matching Copilot kit (agent/skill files under a target project's own .github/, plus the same vendored tools) directly into a named target project folder, proven by an equivalent installed-and-run test.
     - AC: docs/05-axon-pipeline-plugin-plan.md's build-phases table and docs/04-pipeline-plan.md's Progress tracker rows for items 7 and 8 are updated to state plainly what is now built in this repo (naming tools/project_run.py, tools/project_config.py and tools/build_plugin.py) versus what still needs a person (publishing to the shared axon marketplace, one live install in a real external project).
     - AC: Failure case: building or installing into a destination that is, or whose existing contents include, a symlink escaping the destination root is refused before any file is written.
     - AC: Failure case: building fails clearly (non-zero exit, a clear message naming the missing file) when a required source file is missing, rather than silently producing a partial bundle.
-    - [ ] Task 9: Build the Claude Code plugin bundle and prove it runs standalone
+    - [x] Task 9: Build the Claude Code plugin bundle and prove it runs standalone
       - AC: tools/build_plugin.py, given a destination path, writes <dest>/.claude-plugin/marketplace.json (a local marketplace listing one plugin) and <dest>/plugins/axon-pipeline/ holding .claude-plugin/plugin.json, agents/ (copies of pipeline/agents/*.md), skills/ (copies of pipeline/skills/*/SKILL.md), hooks/hooks.json wiring in a copy of pipeline/hooks/pipeline-autostart.sh for the UserPromptSubmit event, and lib/ holding a vendored copy of this repo's tools/ and pipeline/ (minus __pycache__ and any test-only files) sufficient to run tools/pipeline.py standalone.
       - AC: Running the build twice into the same empty destination produces byte-identical output (the build is deterministic and reproducible, not dependent on wall-clock time or process-specific values).
       - AC: A test builds the bundle into a tmp directory, adds <dest>/plugins/axon-pipeline/lib to sys.path, imports tools.pipeline and tools.runtimes from there (not from this repo's own tools/), builds a FakeRuntimeAdapter, creates a small temporary git project with its own .axon/config.json verify command, and calls run_pipeline_start(..., lite=True, target='project', ...) from the vendored module, asserting the resulting state's status is DONE.
@@ -141,7 +141,7 @@
       - AC: Failure case: if a required source file (an agent, a skill, the hook script, or a required tools/ module) is missing from this repo at build time, the build exits non-zero naming the missing file, and leaves no partially-written bundle behind.
       - scope: `tools/build_plugin.py`
       - scope: `tests/test_build_plugin.py`
-    - [ ] Task 10: Build the matching Copilot install and update both plan documents truthfully
+    - [x] Task 10: Build the matching Copilot install and update both plan documents truthfully
       - AC: tools/build_plugin.py gains an install-for-copilot path that, given a target project directory, writes .github/agents/*.agent.md and .github/skills/ (rendered the same way this repo's own sync_runtimes.py renders runtime copies) plus a vendored lib/ of tools/ and pipeline/ into that target project, without needing a Claude Code plugin manifest.
       - AC: A test installs this Copilot kit into a temporary target project and, importing the vendored tools.pipeline/tools.runtimes from that project's own installed lib/, runs a lite task with a FakeRuntimeAdapter against that same temporary project, reaching DONE.
       - AC: docs/05-axon-pipeline-plugin-plan.md's section 10 build-phases table marks Phase 1 (Config contract) and Phase 2 (Check-runner genericization) as already done, naming tools/project_run.py, tools/project_config.py and the project-target verify-command path in tools/workspace_checks.py, and marks Phase 3 (Plugin packaging) as built inside this repo by tools/build_plugin.py, noting only publishing to the shared axon marketplace remains for a person; no other sentence in that document changes and tests/test_axon_pipeline_plugin_plan_doc.py still passes.
@@ -153,21 +153,21 @@
       - scope: `docs/05-axon-pipeline-plugin-plan.md`
       - scope: `docs/04-pipeline-plan.md`
       - scope: `tests/test_copilot_kit_install.py`
-- [ ] Feature: Copilot CLI and VS Code / VS Code Insiders readiness
-  - [ ] Story: Make the Copilot path fail clearly, and hand the rest to a person
+- [x] Feature: Copilot CLI and VS Code / VS Code Insiders readiness
+  - [x] Story: Make the Copilot path fail clearly, and hand the rest to a person
     - AC: python3 tools/pipeline.py --runtime copilot ... prints a clear, actionable reason and exits 1 before starting any session when Copilot CLI is missing from PATH or COPILOT_GITHUB_TOKEN is unset or empty.
     - AC: The same command proceeds normally (unchanged from today) once copilot is on PATH and COPILOT_GITHUB_TOKEN is a non-empty string; --runtime claude is entirely unaffected.
     - AC: docs/04-pipeline-plan.md's section 8 lists, in order, the exact commands and GUI steps for logging into Copilot CLI, exporting a usable token, running one real --runtime copilot task, trying the plugin/kit built in the previous feature, and checking /pipeline from both VS Code and VS Code Insiders.
     - AC: Progress tracker rows 9 and 10 reference this checklist and do not claim a live run or GUI check has already happened.
     - AC: Failure case: the checklist does not silently skip the VS Code Insiders check as 'the same as VS Code' without still listing it as its own explicit step.
-    - [ ] Task 11: Fail fast and clearly when Copilot CLI is not ready
+    - [x] Task 11: Fail fast and clearly when Copilot CLI is not ready
       - AC: python3 tools/pipeline.py --runtime copilot ... prints a clear, actionable reason and exits 1 before starting any session when Copilot CLI is missing from PATH or COPILOT_GITHUB_TOKEN is unset or empty.
       - AC: The same command proceeds normally (unchanged from today) once copilot is on PATH and COPILOT_GITHUB_TOKEN is a non-empty string.
       - AC: --runtime claude is entirely unaffected by this check.
       - AC: Failure case: COPILOT_GITHUB_TOKEN set to an empty or whitespace-only string is treated the same as unset (not 'ready').
       - scope: `tools/pipeline.py`
       - scope: `tests/test_copilot_preflight.py`
-    - [ ] Task 12: Write the person-required Copilot CLI and VS Code/Insiders runbook
+    - [x] Task 12: Write the person-required Copilot CLI and VS Code/Insiders runbook
       - AC: Section 8 'Setup & manual steps status' of docs/04-pipeline-plan.md lists, in order, the exact commands and GUI steps for: logging into Copilot CLI, exporting a usable COPILOT_GITHUB_TOKEN, running one real --runtime copilot task, trying the plugin/kit built in the previous feature in a separate project, and checking /pipeline from both VS Code and VS Code Insiders.
       - AC: Progress tracker rows 9 and 10 reference this checklist and do not claim a live run or GUI check has already happened.
       - AC: No step instructs storing a token or secret in a file that gets committed; COPILOT_GITHUB_TOKEN is exported in the shell only.

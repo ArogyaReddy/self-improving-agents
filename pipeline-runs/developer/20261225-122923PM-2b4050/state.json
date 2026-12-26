@@ -1,7 +1,7 @@
 {
   "run_id": "20261225-122923PM-2b4050",
   "created_at_utc": "2026-12-25T17:29:23.325846+00:00",
-  "status": "WAITING_FOR_GO",
+  "status": "DONE",
   "mode": "planned",
   "target": "repo",
   "runtime": "claude",
@@ -10,11 +10,11 @@
   "playbook_path": "pipeline/skills/developer-playbook/SKILL.md",
   "playbook_hash": "e0b41525030f455e4319e2605a9ff4c96e5d7dfaee56d171e2777f920397dc13",
   "base_commit": "9eaee1b0289b3a2dad8e7598cbc757d234fe48e7",
-  "tries": 0,
-  "total_cost_usd": 5.952395,
+  "tries": 1,
+  "total_cost_usd": 50.665267,
   "total_credits": 0.0,
-  "input_tokens": 5000257,
-  "output_tokens": 128423,
+  "input_tokens": 72313184,
+  "output_tokens": 714024,
   "calls": [
     {
       "role": "planner",
@@ -51,12 +51,385 @@
       "credits": 0.0,
       "input_tokens": 134589,
       "output_tokens": 534
+    },
+    {
+      "role": "reviewer",
+      "session_id": "0e06ab66-fd23-402f-a1b4-25798cf6e531",
+      "resume": false,
+      "cost_usd": 0.349675,
+      "credits": 0.0,
+      "input_tokens": 272568,
+      "output_tokens": 4636
+    },
+    {
+      "role": "developer",
+      "session_id": "482dc516-d418-424d-ba81-95985d30c4b1",
+      "resume": false,
+      "cost_usd": 1.346859,
+      "credits": 0.0,
+      "input_tokens": 1748770,
+      "output_tokens": 23823
+    },
+    {
+      "role": "reviewer",
+      "session_id": "aa7e26a2-f8c1-47e5-9b1e-43c613af4bd2",
+      "resume": false,
+      "cost_usd": 0.642345,
+      "credits": 0.0,
+      "input_tokens": 808917,
+      "output_tokens": 9137
+    },
+    {
+      "role": "tester",
+      "session_id": "dcef8e85-a892-4064-8a4d-9e7aa749c4cc",
+      "resume": false,
+      "cost_usd": 0.511726,
+      "credits": 0.0,
+      "input_tokens": 674400,
+      "output_tokens": 6651
+    },
+    {
+      "role": "developer",
+      "session_id": "74f9815c-4d2b-473e-b101-f5730e323095",
+      "resume": false,
+      "cost_usd": 0.754837,
+      "credits": 0.0,
+      "input_tokens": 1216073,
+      "output_tokens": 12508
+    },
+    {
+      "role": "developer",
+      "session_id": "09cc2f5b-9b90-42c0-8393-6a744e937b6b",
+      "resume": false,
+      "cost_usd": 3.853548,
+      "credits": 0.0,
+      "input_tokens": 7992575,
+      "output_tokens": 44506
+    },
+    {
+      "role": "reviewer",
+      "session_id": "6bfc18c3-b0a2-45ad-b62a-a199c732633b",
+      "resume": false,
+      "cost_usd": 0.973733,
+      "credits": 0.0,
+      "input_tokens": 815648,
+      "output_tokens": 16443
+    },
+    {
+      "role": "tester",
+      "session_id": "1a6dfa1e-44e3-4ec7-8dfc-e4ceadfd6e61",
+      "resume": false,
+      "cost_usd": 0.711898,
+      "credits": 0.0,
+      "input_tokens": 1116715,
+      "output_tokens": 7528
+    },
+    {
+      "role": "developer",
+      "session_id": "04a459ec-aec7-4408-901d-5bc418108a41",
+      "resume": false,
+      "cost_usd": 4.852489,
+      "credits": 0.0,
+      "input_tokens": 9159536,
+      "output_tokens": 77870
+    },
+    {
+      "role": "developer",
+      "session_id": "04a459ec-aec7-4408-901d-5bc418108a41",
+      "resume": true,
+      "cost_usd": 1.714272,
+      "credits": 0.0,
+      "input_tokens": 2144100,
+      "output_tokens": 6236
+    },
+    {
+      "role": "developer",
+      "session_id": "497c6299-57e9-4ff6-8505-7b21dc1d5a8e",
+      "resume": false,
+      "cost_usd": 0.307835,
+      "credits": 0.0,
+      "input_tokens": 428138,
+      "output_tokens": 4418
+    },
+    {
+      "role": "reviewer",
+      "session_id": "09e71538-9046-4ebe-99b1-35d557ae0204",
+      "resume": false,
+      "cost_usd": 1.265723,
+      "credits": 0.0,
+      "input_tokens": 1413778,
+      "output_tokens": 20917
+    },
+    {
+      "role": "developer",
+      "session_id": "497c6299-57e9-4ff6-8505-7b21dc1d5a8e",
+      "resume": true,
+      "cost_usd": 1.408355,
+      "credits": 0.0,
+      "input_tokens": 2621030,
+      "output_tokens": 17116
+    },
+    {
+      "role": "reviewer",
+      "session_id": "cfcef956-8d6c-4f3c-accc-74596f693df2",
+      "resume": false,
+      "cost_usd": 1.072965,
+      "credits": 0.0,
+      "input_tokens": 1185331,
+      "output_tokens": 17850
+    },
+    {
+      "role": "tester",
+      "session_id": "21e50393-7918-44c6-a3d2-b987e7ada633",
+      "resume": false,
+      "cost_usd": 0.984102,
+      "credits": 0.0,
+      "input_tokens": 1561411,
+      "output_tokens": 13127
+    },
+    {
+      "role": "developer",
+      "session_id": "bdb0d8e0-5587-40ff-9f47-777c8aef99d8",
+      "resume": false,
+      "cost_usd": 0.691262,
+      "credits": 0.0,
+      "input_tokens": 1088296,
+      "output_tokens": 11354
+    },
+    {
+      "role": "developer",
+      "session_id": "c46c65ce-7354-429e-a9c4-0a13a90a07ed",
+      "resume": false,
+      "cost_usd": 1.732622,
+      "credits": 0.0,
+      "input_tokens": 2826056,
+      "output_tokens": 31047
+    },
+    {
+      "role": "reviewer",
+      "session_id": "8b991e83-45a0-45c2-9ad2-f447ea5e151c",
+      "resume": false,
+      "cost_usd": 1.024614,
+      "credits": 0.0,
+      "input_tokens": 1342224,
+      "output_tokens": 11664
+    },
+    {
+      "role": "tester",
+      "session_id": "b2cfaefd-9cdf-4745-9a6e-7f3e3fa1b827",
+      "resume": false,
+      "cost_usd": 0.72177,
+      "credits": 0.0,
+      "input_tokens": 1016383,
+      "output_tokens": 12646
+    },
+    {
+      "role": "developer",
+      "session_id": "1d0d0f24-949a-444e-b337-55b5117f81e9",
+      "resume": false,
+      "cost_usd": 1.92249,
+      "credits": 0.0,
+      "input_tokens": 3827585,
+      "output_tokens": 26230
+    },
+    {
+      "role": "reviewer",
+      "session_id": "11398bb6-db36-47c6-a943-0c84430bf534",
+      "resume": false,
+      "cost_usd": 0.508951,
+      "credits": 0.0,
+      "input_tokens": 390903,
+      "output_tokens": 12509
+    },
+    {
+      "role": "developer",
+      "session_id": "1d0d0f24-949a-444e-b337-55b5117f81e9",
+      "resume": true,
+      "cost_usd": 0.741059,
+      "credits": 0.0,
+      "input_tokens": 962341,
+      "output_tokens": 3158
+    },
+    {
+      "role": "reviewer",
+      "session_id": "d51913b3-3bb5-48d9-9699-c8544937d00c",
+      "resume": false,
+      "cost_usd": 0.296766,
+      "credits": 0.0,
+      "input_tokens": 184318,
+      "output_tokens": 6181
+    },
+    {
+      "role": "tester",
+      "session_id": "bb4dc1b9-2d3f-4fe4-90a1-2b34a6d52adf",
+      "resume": false,
+      "cost_usd": 0.37638,
+      "credits": 0.0,
+      "input_tokens": 543502,
+      "output_tokens": 6288
+    },
+    {
+      "role": "developer",
+      "session_id": "4417d5ba-6b3a-424e-8a50-5f2520189c63",
+      "resume": false,
+      "cost_usd": 1.71496,
+      "credits": 0.0,
+      "input_tokens": 2058217,
+      "output_tokens": 36668
+    },
+    {
+      "role": "developer",
+      "session_id": "61316d1b-03bf-4a3e-b27d-d06613e4c93b",
+      "resume": false,
+      "cost_usd": 2.471577,
+      "credits": 0.0,
+      "input_tokens": 4305010,
+      "output_tokens": 41461
+    },
+    {
+      "role": "reviewer",
+      "session_id": "384a7813-8e27-4cd3-a694-8a6951b51a5a",
+      "resume": false,
+      "cost_usd": 1.011853,
+      "credits": 0.0,
+      "input_tokens": 1233946,
+      "output_tokens": 15535
+    },
+    {
+      "role": "developer",
+      "session_id": "61316d1b-03bf-4a3e-b27d-d06613e4c93b",
+      "resume": true,
+      "cost_usd": 1.328563,
+      "credits": 0.0,
+      "input_tokens": 1807950,
+      "output_tokens": 8587
+    },
+    {
+      "role": "reviewer",
+      "session_id": "04b88843-3cbc-41a9-a5b2-136196df5e0b",
+      "resume": false,
+      "cost_usd": 1.342015,
+      "credits": 0.0,
+      "input_tokens": 1974739,
+      "output_tokens": 19735
+    },
+    {
+      "role": "tester",
+      "session_id": "9913a0bc-f97e-42c2-b349-9daa38a94b81",
+      "resume": false,
+      "cost_usd": 1.045533,
+      "credits": 0.0,
+      "input_tokens": 1757079,
+      "output_tokens": 14367
+    },
+    {
+      "role": "developer",
+      "session_id": "b97226c8-5582-40b6-af2c-b0bfa08d0a26",
+      "resume": false,
+      "cost_usd": 0.370841,
+      "credits": 0.0,
+      "input_tokens": 512028,
+      "output_tokens": 7356
+    },
+    {
+      "role": "developer",
+      "session_id": "bc58b22b-8265-4d44-b6ce-13de5544bf46",
+      "resume": false,
+      "cost_usd": 0.36803,
+      "credits": 0.0,
+      "input_tokens": 464837,
+      "output_tokens": 7391
+    },
+    {
+      "role": "reviewer",
+      "session_id": "989fe248-ba67-48d4-851b-5d4912579b14",
+      "resume": false,
+      "cost_usd": 2.284852,
+      "credits": 0.0,
+      "input_tokens": 4099989,
+      "output_tokens": 16746
+    },
+    {
+      "role": "tester",
+      "session_id": "33eaa479-eb27-4feb-b8ef-4ac55e2d8891",
+      "resume": false,
+      "cost_usd": 2.003772,
+      "credits": 0.0,
+      "input_tokens": 3758534,
+      "output_tokens": 13912
     }
   ],
-  "findings": [],
-  "modified_existing_tests": [],
-  "branch": null,
-  "stop_reason": null,
+  "findings": [
+    {
+      "kind": "script-failure",
+      "message": "agent_error (developer): You've hit your session limit \u00b7 resets 2:30pm (America/New_York)",
+      "location": "pipeline",
+      "source": "pipeline"
+    },
+    {
+      "kind": "test-gap",
+      "message": "Acceptance criteria require a new direct test proving the shared _run_attempt_loop helper backs both the flat and tree build phases, with a flat run and an equivalent tree run (given identical fakes) producing the same ordered call sequence, plus failure-case tests for MAX_FIX_TRIES exhaustion and WAITING_FOR_SCOPE for both paths. scope_paths explicitly names tests/test_build_loop_unified.py, and the task states every task must add a direct test under tests/. No such file was created, and no existing test file was extended to cover this (grep for _run_attempt_loop/build_loop_unified in tests/ finds nothing). The refactor is otherwise unverified by any new test.",
+      "location": "tests/test_build_loop_unified.py (missing)",
+      "try": 1,
+      "source": "reviewer"
+    },
+    {
+      "kind": "missed-requirement",
+      "message": "docs/04-pipeline-plan.md's Progress tracker still contains the stale line 'Open defects: ISS-0038 (the story build loop copies the flat build loop).' even though tools/pipeline.py was refactored in this change to unify the flat and tree build loops into one shared _run_attempt_loop helper, resolving ISS-0038. The plan step explicitly calls for removing/correcting this line, and the doc is in scope_paths, but it was left completely unmodified.",
+      "location": "docs/04-pipeline-plan.md:22",
+      "try": 1,
+      "source": "reviewer"
+    },
+    {
+      "kind": "broke-existing",
+      "message": "Base-commit tests failed:\n...................s.s............s....ssss............................. [ 35%]\n.............................ssssssssssssssssssssssssssssssssssss...F.ss [ 70%]\nssssssss.s.....s..................s....................s....s            [100%]\n=================================== FAILURES ===================================\n___ LimitTests.test_planned_runs_get_room_to_finish_and_lite_runs_stay_cheap ___\n\nself = <test_project_limits.LimitTests testMethod=test_planned_runs_get_room_to_finish_and_lite_runs_stay_cheap>\n\n    def test_planned_runs_get_room_to_finish_and_lite_runs_stay_cheap(self) -> None:\n>       self.assertEqual(default_limits(planned=True), (3.0, 10.0))\nE       AssertionError: Tuples",
+      "location": "tests/",
+      "try": 1,
+      "source": "script"
+    },
+    {
+      "kind": "broke-existing",
+      "message": "Base-commit tests failed:\n...................s.s............s....ssss............................. [ 35%]\n.............................ssssssssssssssssssssssssssssssssssss...F.ss [ 70%]\nssssssss.s.....s..................s....................s....s            [100%]\n=================================== FAILURES ===================================\n___ LimitTests.test_planned_runs_get_room_to_finish_and_lite_runs_stay_cheap ___\n\nself = <test_project_limits.LimitTests testMethod=test_planned_runs_get_room_to_finish_and_lite_runs_stay_cheap>\n\n    def test_planned_runs_get_room_to_finish_and_lite_runs_stay_cheap(self) -> None:\n>       self.assertEqual(default_limits(planned=True), (3.0, 10.0))\nE       AssertionError: Tuples",
+      "location": "tests/",
+      "try": 2,
+      "source": "script"
+    },
+    {
+      "kind": "test-gap",
+      "message": "Acceptance criterion 1 requires that a run which 'had its scope hand-extended by the Manager' automatically proposes a rule (via the `state.get(\"scope_extended\")` branch in `_maybe_auto_propose_rule`). The new tests/test_auto_rule_proposal.py only exercises the STOPPED and recorded-finding triggers (plus the clean-DONE negative case, advisor-failure case, --report-miss-after-auto, and repeated --continue case); there is no test that drives a run through a Manager-approved WAITING_FOR_SCOPE extension to a clean DONE (zero findings) and asserts it still ends WAITING_FOR_APPROVAL with a rule proposal. tests/test_scope_checkpoint.py (which covers scope extension) calls run_pipeline_continue directly rather than through main(), so it never exercises the auto-propose code path at all. This third, explicitly-named trigger in the acceptance criteria has no direct test proving it end-to-end.",
+      "location": "tests/test_auto_rule_proposal.py",
+      "try": 1,
+      "source": "reviewer"
+    },
+    {
+      "kind": "stale-state",
+      "message": "docs/04-pipeline-plan.md's Progress tracker header was bumped to 'updated 2026-12-25' and rows 5/6 were revised to reflect new work, but row 7 ('Starts without /pipeline ... with an opt-out') is left as '\u274c Not started' even though pipeline/hooks/pipeline-autostart.sh, autostart_opt_out(), --check-autostart, and tests/test_autostart.py were all added/verified in this same change. The tracker should be updated to at least 'Built' (with any caveats, e.g. that a hook can only inject context, not force a tool call, and that it is not yet wired into a live .claude/settings.json hooks registration) so the Manager isn't misled into thinking no work happened on item 7.",
+      "location": "docs/04-pipeline-plan.md:17",
+      "try": 1,
+      "source": "reviewer"
+    },
+    {
+      "kind": "missed-requirement",
+      "message": "tools/build_plugin.py's build() only guards against dest itself being a symlink and dest's parent chain escaping via a symlink (_ensure_dest_is_safe). It never checks pre-existing nested contents inside dest (plugin_dir/agents, hooks, lib, etc.) the way install_copilot_kit does for every nested .github subpath via _ensure_no_escaping_symlink. If a destination already contains e.g. dest/plugins (or dest/plugins/axon-pipeline/lib) planted as a symlink escaping the destination root, build()'s dest.mkdir(parents=True, exist_ok=True)/shutil.copytree(..., dirs_exist_ok=True) calls will silently follow it and write outside the destination root. This contradicts the acceptance criterion '...or whose existing contents include, a symlink escaping the destination root is refused before any file is written', which is explicitly satisfied for install_copilot_kit (with a dedicated nested-symlink test) but not for the Claude plugin build() path.",
+      "location": "tools/build_plugin.py:142-221 (build); missing equivalent of _ensure_no_escaping_symlink for plugin_dir/agents_dir/hooks_dir/lib_dir",
+      "try": 1,
+      "source": "reviewer"
+    },
+    {
+      "kind": "test-gap",
+      "message": "tests/test_build_plugin.py's BuildSafetyTests only covers a destination that is itself a symlink and a destination whose parent escapes via a symlink; there is no test planting an escaping symlink among dest's pre-existing nested contents (mirroring test_copilot_kit_install.py's 'escaping symlink nested under .github' test), so the gap above is untested.",
+      "location": "tests/test_build_plugin.py:155-207 (BuildSafetyTests)",
+      "try": 1,
+      "source": "reviewer"
+    }
+  ],
+  "modified_existing_tests": [
+    "tests/test_pipeline_skill_docs.py",
+    "tests/test_project_limits.py",
+    "tests/test_runtimes.py"
+  ],
+  "branch": "task/20261225-122923PM-2b4050",
+  "stop_reason": "agent_error (developer): You've hit your session limit \u00b7 resets 2:30pm (America/New_York)",
   "goal": "Finish the open items of this pipeline. Source of truth: the Progress tracker and the rest of docs/04-pipeline-plan.md (read it, do not change its design sections). Requirement points:\n1. A spend cap must never stop work: when a session reaches its cap, the run continues automatically (resume the same session), keeps showing the spend, and only stops on a total limit if the Manager set one explicitly. Retry limits still apply.\n2. Learning: every stopped, failed or hand-fixed run proposes a rule without being reported; the Manager still accepts or rejects it.\n3. Visible: one status command, and a notification when a run pauses or ends.\n4. Automatic: an ordinary build or fix request starts the pipeline without /pipeline, in any project where it is installed, with an opt-out.\n5. Plugin: install once, use from any project (docs/05-axon-pipeline-plugin-plan.md).\n6. Copilot: a real run works on Copilot CLI, and from VS Code and VS Code Insiders. Say which steps need a person.\n7. ISS-0038: the story build loop and the flat build loop share one implementation.\nOrder the tasks so that items 7 and 1 come first. Keep each task small enough for one Developer session. Do not put .claude/, .github/ copies, pipeline-checks/, pipeline-runs/ or tools/workspace_checks.py in scope_paths.\n\nThe Manager rejected the first plan (pipeline-runs run 20261225-115824AM-acc854). Fix these; verify every \"blocked\" claim against the code, not against older documents:\nA. The plugin must actually be built and installable, not documented as blocked. docs/05-axon-pipeline-plugin-plan.md is out of date: its phases 1-2 are already done (tools/project_run.py, tools/project_config.py; a `project` target runs the project's own verify commands, see tools/workspace_checks.py). Build a self-contained plugin (skills, agents, hooks, the tools it needs, a local marketplace file) that a person installs with /plugin install and then uses in any git project, for Claude Code, and the matching install for Copilot. Done includes an automated test that installs/builds it into a temporary folder and runs the bundled pipeline with the fake runtime against a temporary project. Only publishing to the shared axon marketplace may be left to a person.\nB. Automatic start must be enforced by a hook the plugin ships (on the user's prompt), with an opt-out, not only written instructions. Say plainly if a surface has no hook support.\nC. Path rules for this repo run: a Developer may only create or edit files under tools/, tests/, pipeline/, docs/, practice-repo/ and .github/ (not workflows). New top-level folders such as plugin/ or .claude-plugin/ are refused, so plugin sources live under pipeline/ or tools/ and a build script writes the bundle to an output folder. Protected files that may not be edited: tools/workspace_checks.py, checksum.py, decide.py, sandbox_profile.py, egress_proxy.py, interpreter.py, project_config.py, sync_runtimes.py, __init__.py, tests/test_hardening*, tests/test_project_checks*, tests/test_sandbox_profile*, tests/support, pyproject.toml, the Reviewer agent files.\nD. The other tasks of the first plan (shared build loop, spend cap, learning, status and notifications) were good; keep them.",
   "analyzer": {
     "approved": true,
@@ -71,5 +444,35 @@
     "stories": 7,
     "tasks": 12,
     "max_task_usd": 25.0
-  }
+  },
+  "node_status": {
+    "task:1": "done",
+    "story:0:0": "done",
+    "feature:0": "done",
+    "task:2": "done",
+    "task:3": "done",
+    "story:1:0": "done",
+    "feature:1": "done",
+    "task:4": "done",
+    "task:5": "done",
+    "story:2:0": "done",
+    "feature:2": "done",
+    "task:6": "done",
+    "task:7": "done",
+    "story:3:0": "done",
+    "feature:3": "done",
+    "task:8": "done",
+    "story:4:0": "done",
+    "feature:4": "done",
+    "task:9": "done",
+    "task:10": "done",
+    "story:5:0": "done",
+    "feature:5": "done",
+    "task:11": "done",
+    "task:12": "done",
+    "story:6:0": "done",
+    "feature:6": "done"
+  },
+  "current_task_index": 12,
+  "reason": "stopped by hand: story checks forgot earlier tasks' expected test changes"
 }

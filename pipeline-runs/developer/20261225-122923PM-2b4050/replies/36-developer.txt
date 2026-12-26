@@ -1,0 +1,5 @@
+All tests pass (with expected skips for host-dependent live checks). Both `pytest` and `ruff check .` are clean.
+
+## Summary
+
+Updated `docs/04-pipeline-plan.md` section 8 with an ordered, person-required runbook (sign in to Copilot CLI → export `COPILOT_GITHUB_TOKEN` shell-only → run one real `--runtime copilot` task → try the built plugin/kit in a separate project → check `/pipeline` in VS Code → check `/pipeline` in VS Code Insiders as its own distinct step), and updated Progress tracker rows 9–10 to point to this checklist while keeping their "not yet run/tested" status. Added `tests/test_copilot_runbook_doc.py` to lock in the ordered steps, the shell-only token export wording, the distinct VS Code Insiders step, and the absence of any commit instruction. `pytest` and `ruff check .` both pass.
