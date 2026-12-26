@@ -231,7 +231,6 @@ def build(dest: Path) -> None:
             "version": PLUGIN_VERSION,
             "description": PLUGIN_DESCRIPTION,
             "skills": "./skills",
-            "hooks": "./hooks/hooks.json",
         },
     )
 

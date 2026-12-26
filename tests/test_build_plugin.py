@@ -109,7 +109,8 @@ class BuildLayoutTests(unittest.TestCase):
             )
             self.assertEqual(plugin_json["name"], PLUGIN_NAME)
             self.assertIn("version", plugin_json)
-            self.assertEqual(plugin_json["hooks"], "./hooks/hooks.json")
+            # Claude Code loads hooks/hooks.json itself; listing it again stops the load.
+            self.assertNotIn("hooks", plugin_json)
 
             for name in AGENT_NAMES:
                 self.assertTrue((plugin_dir / "agents" / name).is_file())

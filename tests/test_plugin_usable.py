@@ -50,6 +50,27 @@ class PluginUsableTests(unittest.TestCase):
                 )
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
+    @unittest.skipUnless(shutil.which("claude"), "needs the Claude Code CLI")
+    def test_the_installed_plugin_loads(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "out"
+            build(out)
+            env = {**os.environ, "CLAUDE_CONFIG_DIR": str(Path(tmp) / "config")}
+            steps = (
+                ["marketplace", "add", str(out)],
+                ["install", f"{PLUGIN_NAME}@{PLUGIN_NAME}-marketplace"],
+                ["list"],
+            )
+            for step in steps:
+                result = subprocess.run(
+                    ["claude", "plugin", *step],
+                    capture_output=True, text=True, env=env, timeout=120,
+                )
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+        self.assertIn(PLUGIN_NAME, result.stdout)
+        self.assertNotIn("failed to load", result.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()
