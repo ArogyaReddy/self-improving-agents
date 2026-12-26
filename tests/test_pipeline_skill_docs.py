@@ -17,6 +17,12 @@ class PipelineSkillDocsTests(unittest.TestCase):
         self.assertIn("repo", text)
         self.assertIn("tools/pipeline.py --target repo", text)
 
+    def test_documents_automatic_rule_proposal(self) -> None:
+        text = SKILL_MD.read_text(encoding="utf-8")
+        self.assertIn("proposed automatically", text)
+        self.assertIn("stops, needed a fix, or had its scope hand-extended", text)
+        self.assertIn("--report-miss", text)
+
 
 if __name__ == "__main__":
     unittest.main()

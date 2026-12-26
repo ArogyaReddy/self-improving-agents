@@ -41,6 +41,10 @@ class InfraError(RuntimeStoppedError):
     """The session could not run (login, CLI, provider). Not the agent's failure."""
 
 
+class SessionBudgetExceeded(RuntimeStoppedError):
+    """The session itself hit its own budget/credit cap, not a generic failure."""
+
+
 INFRA_MARKERS = (
     "not logged in",
     "please run /login",
@@ -51,9 +55,28 @@ INFRA_MARKERS = (
     "connection error",
 )
 
+CREDIT_LIMIT_MARKERS = (
+    "--max-ai-credits",
+    "credit limit",
+    "credit cap",
+    "usage limit",
+    "ai credits",
+)
+
 
 def _upstream_proxy() -> str | None:
     return os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy")
+
+
+def _read_copilot_credits(usage_file: Path) -> float:
+    """Best-effort read of a Copilot session's already-spent credits."""
+    if not usage_file.is_file():
+        return 0.0
+    try:
+        u = json.loads(usage_file.read_text(encoding="utf-8"))
+        return float(u.get("totalPremiumRequestCost") or 0.0)
+    except (json.JSONDecodeError, ValueError):
+        return 0.0
 
 
 def _refuse_links(root: Path, path: Path) -> None:
@@ -298,7 +321,8 @@ class ClaudeAdapter:
             error = InfraError if infra else RuntimeStoppedError
             raise stopped_error(role, envelope, detail, error)
         if envelope.get("subtype") == "error_max_budget_usd":
-            raise RuntimeStoppedError(f"budget_exceeded ({role}): cap ${self.budget_usd:.2f}")
+            detail = f"cap ${self.budget_usd:.2f}"
+            raise stopped_error(role, envelope, detail, SessionBudgetExceeded)
 
         raw_text = str(envelope.get("result") or "")
         structured_obj: dict[str, Any] | None = None
@@ -507,9 +531,12 @@ class CopilotAdapter:
                 "copilot_not_authenticated: Run `copilot` -> `/login` and set COPILOT_GITHUB_TOKEN."
             )
         if proc.returncode != 0:
-            raise RuntimeStoppedError(
-                f"copilot_exit_{proc.returncode} ({role}): {combined.strip()[:400]}"
-            )
+            detail = f"copilot_exit_{proc.returncode} ({role}): {combined.strip()[:400]}"
+            if any(marker in combined.lower() for marker in CREDIT_LIMIT_MARKERS):
+                error = SessionBudgetExceeded(detail)
+                error.cost_usd = _read_copilot_credits(usage_file)
+                raise error
+            raise RuntimeStoppedError(detail)
 
         raw_text = proc.stdout.strip()
         structured_obj: dict[str, Any] | None = None

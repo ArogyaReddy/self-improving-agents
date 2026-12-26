@@ -15,6 +15,7 @@ import subprocess
 import sys
 import tempfile
 import uuid
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -40,6 +41,7 @@ from tools.runtimes import (
     CopilotAdapter,
     InfraError,
     RuntimeStoppedError,
+    SessionBudgetExceeded,
 )
 from tools.schemas import (
     ANALYZER_SCHEMA,
@@ -66,6 +68,8 @@ from tools.workspace_checks import (
 
 ROOT = Path(__file__).resolve().parents[1]
 MAX_FIX_TRIES = 3
+# A session's own budget/credit cap is not a build failure: resume the same session instead.
+MAX_BUDGET_RESUMES = 3
 # Lite runs start cheap and move up only when something fails or the change is risky.
 LITE_DEVELOPER_MODEL = "claude-haiku-5-5"
 LITE_EFFORT = "low"
@@ -103,9 +107,25 @@ def lite_task(goal: str) -> dict[str, Any]:
     }
 
 
-def default_limits(planned: bool) -> tuple[float, float]:
-    """(session, task) spend caps in USD: planning reads far more than a lite run does."""
-    return (3.0, 10.0) if planned else (0.80, 5.0)
+def default_limits(planned: bool) -> tuple[float, float | None]:
+    """(session, task) spend caps in USD: planning reads far more than a lite run does.
+
+    The task cap is None by default; it only becomes numeric when the Manager passes
+    --max-task-usd explicitly.
+    """
+    return (3.0, None) if planned else (0.80, None)
+
+
+def autostart_opt_out(repo_root: Path) -> bool:
+    """True if a project's Manager has opted out of the /pipeline autostart hook.
+
+    Opt-out is a `.pipeline-no-autostart` marker file at the repo root, or
+    PIPELINE_AUTOSTART set to "0"/"false" (case-insensitive) in the environment.
+    Never writes the marker itself; it only reads the current state.
+    """
+    if (repo_root / ".pipeline-no-autostart").exists():
+        return True
+    return os.environ.get("PIPELINE_AUTOSTART", "").strip().lower() in ("0", "false")
 
 
 def sha256_bytes(content: bytes) -> str:
@@ -338,7 +358,7 @@ def _show_status_in(run_dir: Path) -> None:
 
 
 def _record_call(
-    run_dir: Path, state: dict[str, Any], res: AgentCallResult, max_task_usd: float
+    run_dir: Path, state: dict[str, Any], res: AgentCallResult, max_task_usd: float | None
 ) -> None:
     replies = run_dir / "replies"
     replies.mkdir(parents=True, exist_ok=True)
@@ -360,10 +380,48 @@ def _record_call(
     state["input_tokens"] = int(state["input_tokens"]) + res.input_tokens
     state["output_tokens"] = int(state["output_tokens"]) + res.output_tokens
     save_run_state(run_dir, state)  # the cost is spent even if the run stops here
-    if max_task_usd > 0 and state["total_cost_usd"] > max_task_usd:
+    if max_task_usd is not None and state["total_cost_usd"] > max_task_usd:
         raise RuntimeStoppedError(
             f"task_budget_exceeded: ${state['total_cost_usd']:.2f} > ${max_task_usd:.2f}"
         )
+
+
+def _call_with_budget_resume(
+    adapter: Any,
+    run_dir: Path,
+    state: dict[str, Any],
+    max_task_usd: float | None,
+    **call_kwargs: Any,
+) -> AgentCallResult:
+    """Resume the same session automatically on `SessionBudgetExceeded`.
+
+    A session hitting its own budget/credit cap is not a build failure, so up to
+    `MAX_BUDGET_RESUMES` times the same session_id is resumed instead of stopping the run.
+    Every discarded (resumed) attempt's spend is recorded right away via `_record_call`,
+    since only the final attempt's result (or failure) is handled by the caller as usual.
+    """
+    session_id = call_kwargs.get("session_id") or str(uuid.uuid4())
+    call_kwargs["session_id"] = session_id
+    for _ in range(MAX_BUDGET_RESUMES):
+        try:
+            return run_agent(adapter, **call_kwargs)
+        except SessionBudgetExceeded as exc:
+            partial = AgentCallResult(
+                role=call_kwargs["role"],
+                session_id=session_id,
+                resume=call_kwargs.get("resume", False),
+                raw_text=str(exc),
+                structured=None,
+                cost_usd=exc.cost_usd,
+                credits=0.0,
+                input_tokens=0,
+                output_tokens=0,
+                cli_version=adapter.get_cli_version(),
+                model=getattr(adapter, "model", ""),
+            )
+            _record_call(run_dir, state, partial, max_task_usd)
+            call_kwargs["resume"] = True
+    return run_agent(adapter, **call_kwargs)
 
 
 def _keep_partial_work(run_dir: Path, dev_work: Path, base: Path) -> None:
@@ -434,6 +492,60 @@ def _notify_improvement_trigger(
     save_run_state(run_dir, state)
 
 
+def _auto_rule_message(state: dict[str, Any]) -> str:
+    """A concise miss description built from whichever auto-propose trigger holds."""
+    if state.get("stop_reason"):
+        return f"The run stopped: {state['stop_reason']}"
+    if state.get("findings"):
+        last = state["findings"][-1]
+        return f"A {last.get('kind')} finding was recorded: {last.get('message')}"
+    paths = state.get("scope_extended_paths") or []
+    return f"The Manager had to hand-extend the plan's scope to cover: {paths}"
+
+
+def _maybe_auto_propose_rule(
+    pipeline_root: Path,
+    adapter: Any,
+    run_dir: Path,
+    state: dict[str, Any],
+) -> None:
+    """Propose one Advisor rule, exactly once per run, the same way `--report-miss` does.
+
+    Fires when the run just ended STOPPED, ended with at least one recorded finding, or had
+    its scope hand-extended by the Manager. `state["auto_rule_handled"]` is set the first time
+    this is attempted (whether or not the Advisor call itself succeeds) so repeated --continue
+    calls that cycle the same run back through STOPPED or DONE never attempt a second proposal.
+    """
+    if state.get("auto_rule_handled"):
+        return
+    if not (
+        state.get("status") == "STOPPED" or state.get("findings") or state.get("scope_extended")
+    ):
+        return
+
+    state["auto_rule_handled"] = True
+    previous_status = state["status"]
+    message = _auto_rule_message(state)
+    task_plan = json.loads((run_dir / "task.json").read_text(encoding="utf-8"))
+    adapter.external_project = False  # the Advisor rule is about this repo's own agents
+    try:
+        proposal = propose_rule(pipeline_root, adapter, message, task_plan)
+    except (RuntimeStoppedError, SchemaValidationError, AssertionError) as exc:
+        save_run_state(run_dir, state)
+        progress.say("manager", f"✖ no rule auto-proposed, run result kept: {exc}")
+        return
+
+    state["rule_proposal"] = proposal
+    state["rule_previous_status"] = previous_status
+    state["rule_pipeline_root"] = str(pipeline_root)
+    state["status"] = "WAITING_FOR_APPROVAL"
+    save_run_state(run_dir, state)
+    progress.say(
+        "manager",
+        f"⏸ waiting for you: {proposal['role']} rule - {proposal['summary']}",
+    )
+
+
 def run_pipeline_start(
     repo_root: Path,
     adapter: Any,
@@ -442,7 +554,7 @@ def run_pipeline_start(
     task_file: Path | None = None,
     playbook_path: Path | None = None,
     auto_approve: bool = False,
-    max_task_usd: float = 5.0,
+    max_task_usd: float | None = None,
     target: str = "practice",
     lite: bool = False,
     runs_root: Path | None = None,
@@ -560,8 +672,11 @@ def run_pipeline_start(
         planner_sid = str(uuid.uuid4())
         analyzer_sid = str(uuid.uuid4())
         try:
-            p_res = run_agent(
+            p_res = _call_with_budget_resume(
                 adapter,
+                run_dir,
+                state,
+                max_task_usd,
                 role="planner",
                 prompt=planner_prompt(user_request, target),
                 work_dir=plan_work,
@@ -580,8 +695,11 @@ def run_pipeline_start(
                 "Flag ONLY genuine blockers:\n\n"
                 f"{json.dumps(plan, indent=2)}"
             )
-            a_res = run_agent(
+            a_res = _call_with_budget_resume(
                 adapter,
+                run_dir,
+                state,
+                max_task_usd,
                 role="analyzer",
                 prompt=an_prompt,
                 work_dir=an_work,
@@ -603,8 +721,11 @@ def run_pipeline_start(
                     "the updated full task specification and plan:\n\n"
                     + "\n".join(f"- {b}" for b in analyzer_out["blockers"])
                 )
-                p_fix = run_agent(
-                adapter,
+                p_fix = _call_with_budget_resume(
+                    adapter,
+                    run_dir,
+                    state,
+                    max_task_usd,
                     role="planner",
                     prompt=fix_prompt,
                     work_dir=plan_work,
@@ -622,8 +743,11 @@ def run_pipeline_start(
                     "Re-check ONLY whether your previous blockers are resolved in this updated "
                     f"plan:\n\n{json.dumps(plan, indent=2)}"
                 )
-                a_fix = run_agent(
-                adapter,
+                a_fix = _call_with_budget_resume(
+                    adapter,
+                    run_dir,
+                    state,
+                    max_task_usd,
                     role="analyzer",
                     prompt=recheck_prompt,
                     work_dir=an_work,
@@ -684,7 +808,7 @@ def run_pipeline_continue(
     adapter: Any,
     run_id: str,
     decision_yes: bool,
-    max_task_usd: float = 5.0,
+    max_task_usd: float | None = None,
     runs_root: Path | None = None,
 ) -> dict[str, Any]:
     """Resume a paused pipeline run after a Manager `--yes` or `--no` decision."""
@@ -729,6 +853,8 @@ def run_pipeline_continue(
             return _finalize_stopped(adapter, repo_root, run_dir, state, "manager_refused_scope")
         task_plan, is_tree = _load_validated_plan(run_dir)
         out_of_scope = state.pop("out_of_scope")
+        state["scope_extended"] = True
+        state["scope_extended_paths"] = out_of_scope
         if is_tree:
             # current_task_index is only advanced once a task's checks (and, for a story's last
             # task, its Reviewer/Tester) pass, so it still names the task whose Developer session
@@ -875,7 +1001,7 @@ def _execute_phase(
     is_tree: bool,
     adapter: Any,
     playbook_text: str | None,
-    max_task_usd: float,
+    max_task_usd: float | None,
     resume_diff: str | None = None,
 ) -> dict[str, Any]:
     """Dispatch to the tree or flat build phase, whichever the loaded plan shape needs."""
@@ -902,6 +1028,216 @@ def _execute_phase(
     )
 
 
+@dataclass
+class _AttemptLoopResult:
+    """Outcome of one shared Developer/checks/Reviewer/Tester retry sequence."""
+
+    status: str  # "passed" | "exhausted" | "scope_wait"
+    diff: str = ""
+    changed_paths: list[str] = field(default_factory=list)
+
+
+def _run_attempt_loop(
+    *,
+    repo_root: Path,
+    run_dir: Path,
+    state: dict[str, Any],
+    adapter: Any,
+    dev_work: Path,
+    base_practice: Path,
+    meta_dir: Path,
+    tmp_root: Path,
+    target: str,
+    task: dict[str, Any],
+    playbook_text: str | None,
+    max_task_usd: float | None,
+    scope_check_paths: list[str] | None,
+    review_subject: dict[str, Any] | None,
+    resume_diff: str | None,
+    lite: bool,
+    call_suffix: str = "",
+) -> _AttemptLoopResult:
+    """One Developer / script-checks / scope-wait / Reviewer / Tester retry sequence for `task`.
+
+    Shared by the flat and tree build phases, up to `MAX_FIX_TRIES` attempts.
+
+    `scope_check_paths=None` skips the out-of-scope pause entirely (today's lite-run behaviour).
+    `review_subject=None` skips the Reviewer/Tester pass once script checks pass (today's
+    not-the-last-task-of-a-tree-story behaviour): the caller is given back a "passed" result as
+    soon as the task's own checks pass. `review_subject` is what the Reviewer/Tester are told to
+    check the diff against: the flat task's own acceptance_criteria, or the tree story's.
+    On exhaustion this already saves partial work via `_keep_partial_work` before returning.
+    """
+    dev_sid = str(uuid.uuid4())
+    feedback_issues: list[dict[str, str]] = []
+    last_diff = resume_diff or ""
+    session_started = False
+    use_resume_diff = bool(resume_diff)
+
+    for attempt in range(1, MAX_FIX_TRIES + 1):
+        state["tries"] = attempt
+        is_resume = session_started
+        cheap = (
+            {"model": LITE_DEVELOPER_MODEL, "effort": LITE_EFFORT}
+            if lite and not is_resume and adapter.runtime_name != "copilot"
+            else {}
+        )
+        if not is_resume:
+            notes = state.get("analyzer", {}).get("notes", [])
+            dev_prompt = developer_prompt(task, target, notes)
+            if feedback_issues:
+                dev_prompt += (
+                    "\n\nThe work is already in the workspace. Resolve these:\n"
+                    f"{json.dumps(feedback_issues, indent=2)}"
+                )
+        else:
+            rerun = (
+                "this project's verify commands" if target == "project" else "pytest and ruff"
+            )
+            dev_prompt = (
+                f"Fix attempt {attempt}/{MAX_FIX_TRIES}. Resolve every reported issue below, "
+                f"stay strictly within scope_paths, and re-run {rerun}:\n\n"
+                f"{json.dumps(feedback_issues, indent=2)}"
+            )
+
+        if attempt > 1 or not use_resume_diff:
+            d_res = _call_with_budget_resume(
+                adapter,
+                run_dir,
+                state,
+                max_task_usd,
+                role="developer",
+                prompt=dev_prompt,
+                work_dir=dev_work,
+                session_meta_dir=meta_dir / f"developer{call_suffix}",
+                session_id=dev_sid,
+                resume=is_resume,
+                playbook_text=playbook_text,
+                **cheap,
+            )
+            _record_call(run_dir, state, d_res, max_task_usd)
+            session_started = True
+
+        with progress.stage("checks") as notes:
+            check = run_script_checks(
+                temp_repo=dev_work,
+                base_practice_dir=base_practice,
+                scope_paths=scope_check_paths,
+                expected_test_changes=task.get("expected_test_changes", []),
+                target=target,
+                deps_dir=repo_root if target == "project" else None,
+            )
+            notes.append("- passed" if check.passed else "- FAILED, back to developer")
+        if check.diff_text:  # a refused diff is empty: keep the last one that was not
+            last_diff = check.diff_text
+            (run_dir / "diff.patch").write_bytes(
+                last_diff.encode("utf-8", "surrogateescape")
+            )
+        state["modified_existing_tests"] = check.modified_existing_tests
+
+        if scope_check_paths is not None:
+            outside = [p for p in check.changed_paths if p not in scope_check_paths]
+            if (
+                outside
+                and check.issues
+                and check.issues[0]["message"].startswith("Out-of-scope")
+            ):
+                state.update(status="WAITING_FOR_SCOPE", out_of_scope=outside)
+                save_run_state(run_dir, state)
+                progress.say("manager", f"⏸ waiting for you: the plan did not list {outside}")
+                return _AttemptLoopResult("scope_wait")
+
+        if not check.passed:
+            for iss in check.issues:
+                state["findings"].append({**iss, "try": attempt, "source": "script"})
+            feedback_issues = check.issues
+            save_run_state(run_dir, state)
+            continue
+
+        if review_subject is None:
+            return _AttemptLoopResult("passed", last_diff, check.changed_paths)
+
+        changed = check.changed_paths
+        light_review = lite and not is_resume and not is_risky(changed)
+        review_cost = {"effort": LITE_EFFORT} if light_review else {}
+
+        # Reviewer on a fresh throwaway copy (cannot touch dev_work)
+        rev_work = tmp_root / f"rev_work{call_suffix}_{attempt}"
+        materialize_throwaway_copy(base_practice, last_diff, rev_work)
+        try:
+            r_res = _call_with_budget_resume(
+                adapter,
+                run_dir,
+                state,
+                max_task_usd,
+                role="reviewer",
+                prompt=reviewer_prompt(review_subject, last_diff, target),
+                work_dir=rev_work,
+                session_meta_dir=meta_dir / f"reviewer{call_suffix}_{attempt}",
+                resume=False,
+                json_schema=CHECKER_SCHEMA,
+                validator=validate_checker_output,
+                extra_deny_paths=[dev_work],
+                **review_cost,
+            )
+        finally:
+            adapter.cleanup_session_transcript(rev_work)
+            shutil.rmtree(rev_work, ignore_errors=True)
+
+        _record_call(run_dir, state, r_res, max_task_usd)
+        assert r_res.structured is not None
+        found = len(r_res.structured["issues"])
+        progress.say(
+            "reviewer",
+            "verdict: passed" if r_res.structured["passed"]
+            else f"verdict: {found} issue(s), back to developer",
+        )
+        if not r_res.structured["passed"]:
+            rev_issues = r_res.structured["issues"]
+            for iss in rev_issues:
+                state["findings"].append({**iss, "try": attempt, "source": "reviewer"})
+            feedback_issues = rev_issues
+            save_run_state(run_dir, state)
+            continue
+
+        # Tester on a fresh throwaway copy, for every change
+        test_work = tmp_root / f"test_work{call_suffix}_{attempt}"
+        materialize_throwaway_copy(base_practice, last_diff, test_work)
+        try:
+            t_res = _call_with_budget_resume(
+                adapter,
+                run_dir,
+                state,
+                max_task_usd,
+                role="tester",
+                prompt=tester_prompt(review_subject, target),
+                work_dir=test_work,
+                session_meta_dir=meta_dir / f"tester{call_suffix}_{attempt}",
+                resume=False,
+                json_schema=CHECKER_SCHEMA,
+                validator=validate_checker_output,
+                extra_deny_paths=[dev_work],
+            )
+        finally:
+            adapter.cleanup_session_transcript(test_work)
+            shutil.rmtree(test_work, ignore_errors=True)
+
+        _record_call(run_dir, state, t_res, max_task_usd)
+        assert t_res.structured is not None
+        if not t_res.structured["passed"]:
+            t_issues = t_res.structured["issues"]
+            for iss in t_issues:
+                state["findings"].append({**iss, "try": attempt, "source": "tester"})
+            feedback_issues = t_issues
+            save_run_state(run_dir, state)
+            continue
+
+        return _AttemptLoopResult("passed", last_diff, check.changed_paths)
+
+    _keep_partial_work(run_dir, dev_work, base_practice)
+    return _AttemptLoopResult("exhausted", last_diff)
+
+
 def _execute_tree_build_phase(
     repo_root: Path,
     run_dir: Path,
@@ -909,7 +1245,7 @@ def _execute_tree_build_phase(
     plan_tree: dict[str, Any],
     adapter: Any,
     playbook_text: str | None,
-    max_task_usd: float,
+    max_task_usd: float | None,
     resume_diff: str | None = None,
 ) -> dict[str, Any]:
     """Build every task of the tree in `order`, one Reviewer/Tester pass per finished story.
@@ -978,164 +1314,37 @@ def _execute_tree_build_phase(
                 node_status[f"task:{task['order']}"] = "running"
                 _save_tree_progress(run_dir, state, plan_tree, node_status)
 
-                dev_sid = str(uuid.uuid4())
-                feedback_Issues: list[dict[str, str]] = []
-                session_started = False
-                use_resume_diff = bool(resume_diff) and idx == start_index
-                task_done = False
-
-                for attempt in range(1, MAX_FIX_TRIES + 1):
-                    state["tries"] = attempt
-                    is_resume = session_started
-                    if not is_resume:
-                        notes = state.get("analyzer", {}).get("notes", [])
-                        dev_prompt = developer_prompt(task, target, notes)
-                        if feedback_Issues:
-                            dev_prompt += (
-                                "\n\nThe work is already in the workspace. Resolve these:\n"
-                                f"{json.dumps(feedback_Issues, indent=2)}"
-                            )
-                    else:
-                        rerun = (
-                            "this project's verify commands" if target == "project"
-                            else "pytest and ruff"
-                        )
-                        dev_prompt = (
-                            f"Fix attempt {attempt}/{MAX_FIX_TRIES}. Resolve every reported issue "
-                            f"below, stay strictly within scope_paths, and re-run {rerun}:\n\n"
-                            f"{json.dumps(feedback_Issues, indent=2)}"
-                        )
-
-                    if attempt > 1 or not use_resume_diff:
-                        d_res = run_agent(
-                            adapter,
-                            role="developer",
-                            prompt=dev_prompt,
-                            work_dir=dev_work,
-                            session_meta_dir=meta_dir / f"developer_{task['order']}",
-                            session_id=dev_sid,
-                            resume=is_resume,
-                            playbook_text=playbook_text,
-                        )
-                        _record_call(run_dir, state, d_res, max_task_usd)
-                        session_started = True
-
-                    with progress.stage("checks") as notes:
-                        check = run_script_checks(
-                            temp_repo=dev_work,
-                            base_practice_dir=base_practice,
-                            scope_paths=cumulative_scope_this_task,
-                            expected_test_changes=task.get("expected_test_changes", []),
-                            target=target,
-                            deps_dir=repo_root if target == "project" else None,
-                        )
-                        notes.append("- passed" if check.passed else "- FAILED, back to developer")
-                    if check.diff_text:  # a refused diff is empty: keep the last one that was not
-                        last_diff = check.diff_text
-                        (run_dir / "diff.patch").write_bytes(
-                            last_diff.encode("utf-8", "surrogateescape")
-                        )
-                    state["modified_existing_tests"] = check.modified_existing_tests
-
-                    outside = [
-                        p for p in check.changed_paths if p not in cumulative_scope_this_task
-                    ]
-                    if (
-                        outside
-                        and check.issues
-                        and check.issues[0]["message"].startswith("Out-of-scope")
-                    ):
-                        state.update(status="WAITING_FOR_SCOPE", out_of_scope=outside)
-                        save_run_state(run_dir, state)
-                        progress.say(
-                            "manager", f"⏸ waiting for you: the plan did not list {outside}"
-                        )
-                        return state
-
-                    if not check.passed:
-                        for iss in check.issues:
-                            state["findings"].append({**iss, "try": attempt, "source": "script"})
-                        feedback_Issues = check.issues
-                        save_run_state(run_dir, state)
-                        continue
-
-                    if not is_last_of_story:
-                        task_done = True
-                        break
-
-                    # Last task of its story: one Reviewer, then one Tester, on the whole diff.
-                    story_plan = _story_task_plan(
+                # Only the last task of a story gets a Reviewer/Tester pass, on the whole diff.
+                review_subject = (
+                    _story_task_plan(
                         plan_tree, story, cumulative_scope_this_task, is_last_story_overall
                     )
-                    rev_work = tmp_root / f"rev_work_{task['order']}_{attempt}"
-                    materialize_throwaway_copy(base_practice, last_diff, rev_work)
-                    try:
-                        r_res = run_agent(
-                            adapter,
-                            role="reviewer",
-                            prompt=reviewer_prompt(story_plan, last_diff, target),
-                            work_dir=rev_work,
-                            session_meta_dir=meta_dir / f"reviewer_{task['order']}_{attempt}",
-                            resume=False,
-                            json_schema=CHECKER_SCHEMA,
-                            validator=validate_checker_output,
-                            extra_deny_paths=[dev_work],
-                        )
-                    finally:
-                        adapter.cleanup_session_transcript(rev_work)
-                        shutil.rmtree(rev_work, ignore_errors=True)
+                    if is_last_of_story
+                    else None
+                )
+                outcome = _run_attempt_loop(
+                    repo_root=repo_root,
+                    run_dir=run_dir,
+                    state=state,
+                    adapter=adapter,
+                    dev_work=dev_work,
+                    base_practice=base_practice,
+                    meta_dir=meta_dir,
+                    tmp_root=tmp_root,
+                    target=target,
+                    task=task,
+                    playbook_text=playbook_text,
+                    max_task_usd=max_task_usd,
+                    scope_check_paths=cumulative_scope_this_task,
+                    review_subject=review_subject,
+                    resume_diff=resume_diff if idx == start_index else None,
+                    lite=False,
+                    call_suffix=f"_{task['order']}",
+                )
 
-                    _record_call(run_dir, state, r_res, max_task_usd)
-                    assert r_res.structured is not None
-                    found = len(r_res.structured["issues"])
-                    progress.say(
-                        "reviewer",
-                        "verdict: passed" if r_res.structured["passed"]
-                        else f"verdict: {found} issue(s), back to developer",
-                    )
-                    if not r_res.structured["passed"]:
-                        rev_issues = r_res.structured["issues"]
-                        for iss in rev_issues:
-                            state["findings"].append(
-                                {**iss, "try": attempt, "source": "reviewer"}
-                            )
-                        feedback_Issues = rev_issues
-                        save_run_state(run_dir, state)
-                        continue
-
-                    test_work = tmp_root / f"test_work_{task['order']}_{attempt}"
-                    materialize_throwaway_copy(base_practice, last_diff, test_work)
-                    try:
-                        t_res = run_agent(
-                            adapter,
-                            role="tester",
-                            prompt=tester_prompt(story_plan, target),
-                            work_dir=test_work,
-                            session_meta_dir=meta_dir / f"tester_{task['order']}_{attempt}",
-                            resume=False,
-                            json_schema=CHECKER_SCHEMA,
-                            validator=validate_checker_output,
-                            extra_deny_paths=[dev_work],
-                        )
-                    finally:
-                        adapter.cleanup_session_transcript(test_work)
-                        shutil.rmtree(test_work, ignore_errors=True)
-
-                    _record_call(run_dir, state, t_res, max_task_usd)
-                    assert t_res.structured is not None
-                    if not t_res.structured["passed"]:
-                        t_issues = t_res.structured["issues"]
-                        for iss in t_issues:
-                            state["findings"].append({**iss, "try": attempt, "source": "tester"})
-                        feedback_Issues = t_issues
-                        save_run_state(run_dir, state)
-                        continue
-
-                    task_done = True
-                    break
-
-                if not task_done:
-                    _keep_partial_work(run_dir, dev_work, base_practice)
+                if outcome.status == "scope_wait":
+                    return state
+                if outcome.status == "exhausted":
                     return _finalize_stopped(
                         adapter,
                         repo_root,
@@ -1145,6 +1354,7 @@ def _execute_tree_build_phase(
                         f"({task['title']})",
                     )
 
+                last_diff = outcome.diff
                 cumulative_scope = cumulative_scope_this_task
                 node_status[f"task:{task['order']}"] = "done"
                 if is_last_of_story:
@@ -1194,7 +1404,7 @@ def _execute_build_phase(
     task_plan: dict[str, Any],
     adapter: Any,
     playbook_text: str | None,
-    max_task_usd: float,
+    max_task_usd: float | None,
     resume_diff: str | None = None,
 ) -> dict[str, Any]:
     """`resume_diff` is saved work to check first, without a new Developer session."""
@@ -1225,195 +1435,70 @@ def _execute_build_phase(
         dev_work = tmp_root / "dev_work"
         create_temp_practice_git_repo(base_practice, dev_work)
         meta_dir = tmp_root / "meta"
-        dev_sid = str(uuid.uuid4())
-
-        feedback_Issues: list[dict[str, str]] = []
-        last_diff = ""
         if resume_diff:
             shutil.rmtree(dev_work)
             materialize_throwaway_copy(base_practice, resume_diff, dev_work)
-        session_started = False
 
         try:
-            for attempt in range(1, MAX_FIX_TRIES + 1):
-                state["tries"] = attempt
-                is_resume = session_started
-                cheap = (
-                    {"model": LITE_DEVELOPER_MODEL, "effort": LITE_EFFORT}
-                    if lite and not is_resume and adapter.runtime_name != "copilot"
-                    else {}
-                )
-                if not is_resume:
-                    notes = state.get("analyzer", {}).get("notes", [])
-                    dev_prompt = developer_prompt(task_plan, target, notes)
-                    if feedback_Issues:
-                        dev_prompt += (
-                            "\n\nThe work is already in the workspace. Resolve these:\n"
-                            f"{json.dumps(feedback_Issues, indent=2)}"
-                        )
-                else:
-                    rerun = (
-                        "this project's verify commands" if target == "project"
-                        else "pytest and ruff"
-                    )
-                    dev_prompt = (
-                        f"Fix attempt {attempt}/{MAX_FIX_TRIES}. Resolve every reported issue "
-                        f"below, stay strictly within scope_paths, and re-run {rerun}:\n\n"
-                        f"{json.dumps(feedback_Issues, indent=2)}"
-                    )
-
-                if attempt > 1 or not resume_diff:
-                    d_res = run_agent(
-                    adapter,
-                        role="developer",
-                        prompt=dev_prompt,
-                        work_dir=dev_work,
-                        session_meta_dir=meta_dir / "developer",
-                        session_id=dev_sid,
-                        resume=is_resume,
-                        playbook_text=playbook_text,
-                        **cheap,
-                    )
-                    _record_call(run_dir, state, d_res, max_task_usd)
-                    session_started = True
-
-                # 1. Zero-token script checks (tests, base tests, ruff, scope)
-                with progress.stage("checks") as notes:
-                    check = run_script_checks(
-                        temp_repo=dev_work,
-                        base_practice_dir=base_practice,
-                        scope_paths=None if lite else task_plan["scope_paths"],
-                        expected_test_changes=task_plan.get("expected_test_changes", []),
-                        target=target,
-                        deps_dir=repo_root if target == "project" else None,
-                    )
-                    notes.append("- passed" if check.passed else "- FAILED, back to developer")
-                last_diff = check.diff_text
-                state["modified_existing_tests"] = check.modified_existing_tests
-                if last_diff:  # a refused diff is empty: keep the last one that was not
-                    (run_dir / "diff.patch").write_bytes(
-                        last_diff.encode("utf-8", "surrogateescape")
-                    )
-
-                outside = [p for p in check.changed_paths if p not in task_plan["scope_paths"]]
-                if not lite and outside and check.issues[0]["message"].startswith("Out-of-scope"):
-                    state.update(status="WAITING_FOR_SCOPE", out_of_scope=outside)
-                    save_run_state(run_dir, state)
-                    progress.say("manager", f"⏸ waiting for you: the plan did not list {outside}")
-                    return state
-
-                if not check.passed:
-                    for iss in check.issues:
-                        state["findings"].append({**iss, "try": attempt, "source": "script"})
-                    feedback_Issues = check.issues
-                    save_run_state(run_dir, state)
-                    continue
-
-                changed = check.changed_paths
-                light_review = lite and not is_resume and not is_risky(changed)
-                review_cost = {"effort": LITE_EFFORT} if light_review else {}
-
-                # 2. Reviewer on a fresh throwaway copy (cannot touch dev_work)
-                rev_work = tmp_root / f"rev_work_{attempt}"
-                materialize_throwaway_copy(base_practice, last_diff, rev_work)
-                try:
-                    r_res = run_agent(
-                adapter,
-                        role="reviewer",
-                        prompt=reviewer_prompt(task_plan, last_diff, target),
-                        work_dir=rev_work,
-                        session_meta_dir=meta_dir / f"reviewer_{attempt}",
-                        resume=False,
-                        json_schema=CHECKER_SCHEMA,
-                        validator=validate_checker_output,
-                        extra_deny_paths=[dev_work],
-                        **review_cost,
-                    )
-                finally:
-                    adapter.cleanup_session_transcript(rev_work)
-                    shutil.rmtree(rev_work, ignore_errors=True)
-
-                _record_call(run_dir, state, r_res, max_task_usd)
-                assert r_res.structured is not None
-                found = len(r_res.structured["issues"])
-                progress.say(
-                    "reviewer",
-                    "verdict: passed" if r_res.structured["passed"]
-                    else f"verdict: {found} issue(s), back to developer",
-                )
-                if not r_res.structured["passed"]:
-                    rev_issues = r_res.structured["issues"]
-                    for iss in rev_issues:
-                        state["findings"].append({**iss, "try": attempt, "source": "reviewer"})
-                    feedback_Issues = rev_issues
-                    save_run_state(run_dir, state)
-                    continue
-
-                # 3. Tester on a fresh throwaway copy, for every change
-                test_work = tmp_root / f"test_work_{attempt}"
-                materialize_throwaway_copy(base_practice, last_diff, test_work)
-                try:
-                    t_res = run_agent(
-                adapter,
-                        role="tester",
-                        prompt=tester_prompt(task_plan, target),
-                        work_dir=test_work,
-                        session_meta_dir=meta_dir / f"tester_{attempt}",
-                        resume=False,
-                        json_schema=CHECKER_SCHEMA,
-                        validator=validate_checker_output,
-                        extra_deny_paths=[dev_work],
-                    )
-                finally:
-                    adapter.cleanup_session_transcript(test_work)
-                    shutil.rmtree(test_work, ignore_errors=True)
-
-                _record_call(run_dir, state, t_res, max_task_usd)
-                assert t_res.structured is not None
-                if not t_res.structured["passed"]:
-                    t_issues = t_res.structured["issues"]
-                    for iss in t_issues:
-                        state["findings"].append({**iss, "try": attempt, "source": "tester"})
-                    feedback_Issues = t_issues
-                    save_run_state(run_dir, state)
-                    continue
-
-                if lite:  # record what was built, so the run can become a past task
-                    task_plan["scope_paths"] = changed
-                    (run_dir / "task.json").write_text(
-                        json.dumps(task_plan, indent=2) + "\n", encoding="utf-8"
-                    )
-
-                # All checks, Reviewer, and Tester passed! Deliver diff to task/<run_id> branch.
-                branch_name = f"task/{state['run_id']}"
-                try:
-                    deliver_diff_to_branch(
-                        repo_root=repo_root,
-                        base_commit=state["base_commit"],
-                        branch_name=branch_name,
-                        diff_text=last_diff,
-                        task_title=task_plan["title"],
-                        target=target,
-                    )
-                except subprocess.CalledProcessError as exc:
-                    reason = os.fsdecode(exc.stderr or b"").strip()[:300]
-                    return _finalize_stopped(
-                        adapter, repo_root, run_dir, state, f"delivery_failed: {reason}"
-                    )
-                state["status"] = "DONE"
-                state["branch"] = branch_name
-                progress.say("manager", f"⏸ run done, waiting for you to merge {branch_name}")
-                save_run_state(run_dir, state)
-                _notify_improvement_trigger(repo_root, run_dir, state, adapter)
-                return state
-
-            return _finalize_stopped(
-                adapter,
-                repo_root,
-                run_dir,
-                state,
-                f"max_fix_tries_exhausted ({MAX_FIX_TRIES})",
+            outcome = _run_attempt_loop(
+                repo_root=repo_root,
+                run_dir=run_dir,
+                state=state,
+                adapter=adapter,
+                dev_work=dev_work,
+                base_practice=base_practice,
+                meta_dir=meta_dir,
+                tmp_root=tmp_root,
+                target=target,
+                task=task_plan,
+                playbook_text=playbook_text,
+                max_task_usd=max_task_usd,
+                scope_check_paths=None if lite else task_plan["scope_paths"],
+                review_subject=task_plan,
+                resume_diff=resume_diff,
+                lite=lite,
             )
+
+            if outcome.status == "scope_wait":
+                return state
+            if outcome.status == "exhausted":
+                return _finalize_stopped(
+                    adapter,
+                    repo_root,
+                    run_dir,
+                    state,
+                    f"max_fix_tries_exhausted ({MAX_FIX_TRIES})",
+                )
+
+            last_diff, changed = outcome.diff, outcome.changed_paths
+            if lite:  # record what was built, so the run can become a past task
+                task_plan["scope_paths"] = changed
+                (run_dir / "task.json").write_text(
+                    json.dumps(task_plan, indent=2) + "\n", encoding="utf-8"
+                )
+
+            # All checks, Reviewer, and Tester passed! Deliver diff to task/<run_id> branch.
+            branch_name = f"task/{state['run_id']}"
+            try:
+                deliver_diff_to_branch(
+                    repo_root=repo_root,
+                    base_commit=state["base_commit"],
+                    branch_name=branch_name,
+                    diff_text=last_diff,
+                    task_title=task_plan["title"],
+                    target=target,
+                )
+            except subprocess.CalledProcessError as exc:
+                reason = os.fsdecode(exc.stderr or b"").strip()[:300]
+                return _finalize_stopped(
+                    adapter, repo_root, run_dir, state, f"delivery_failed: {reason}"
+                )
+            state["status"] = "DONE"
+            state["branch"] = branch_name
+            progress.say("manager", f"⏸ run done, waiting for you to merge {branch_name}")
+            save_run_state(run_dir, state)
+            _notify_improvement_trigger(repo_root, run_dir, state, adapter)
+            return state
         except RuntimeStoppedError as exc:
             _keep_partial_work(run_dir, dev_work, base_practice)
             return _finalize_stopped(
@@ -1422,6 +1507,74 @@ def _execute_build_phase(
             )
         finally:
             adapter.cleanup_session_transcript(dev_work)
+
+
+def _print_status(runs_dir: Path, run_id: str | None = None) -> int:
+    """List every run under `runs_dir`, or print one run's full detail."""
+    if run_id is None:
+        if not runs_dir.is_dir():
+            return 0
+        for run_path in sorted(runs_dir.iterdir()):
+            state_file = run_path / "state.json"
+            if not state_file.is_file():
+                continue
+            state = json.loads(state_file.read_text(encoding="utf-8"))
+            print(
+                f"{state['run_id']}  {state['status']:<22} "
+                f"${state['total_cost_usd']:.4f}"
+            )
+        return 0
+
+    state_file = runs_dir / run_id / "state.json"
+    if not state_file.is_file():
+        print(f"Unknown run: {run_id}", file=sys.stderr)
+        return 1
+    state = json.loads(state_file.read_text(encoding="utf-8"))
+    print(f"Run ID:  {state['run_id']}")
+    print(f"Status:  {state['status']}")
+    print(f"Runtime: {state['runtime']} ({state['model']})")
+    print(f"Cost:    ${state['total_cost_usd']:.4f} | Calls: {len(state['calls'])}")
+    if state.get("branch"):
+        print(f"Branch:  {state['branch']}")
+    if state.get("stop_reason"):
+        print(f"Reason:  {state['stop_reason']}")
+    return 0
+
+
+def _notify_desktop(run_id: str, status: str) -> None:
+    """Best-effort desktop ping for a pause/end; must never affect the run's own outcome."""
+    if not shutil.which("osascript"):
+        return
+    try:
+        subprocess.run(
+            [
+                "osascript",
+                "-e",
+                f'display notification "Run {run_id}" with title "Pipeline: {status}"',
+            ],
+            check=False,
+            timeout=5,
+        )
+    except Exception:
+        pass
+
+
+def _require_copilot_ready() -> None:
+    """Exit 1 with a clear reason if `--runtime copilot` cannot possibly work."""
+    if shutil.which("copilot") is None:
+        print(
+            "Copilot CLI not found on PATH. Install it (see "
+            "https://github.com/github/copilot-cli) and try again.",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+    if not os.environ.get("COPILOT_GITHUB_TOKEN", "").strip():
+        print(
+            "COPILOT_GITHUB_TOKEN is not set. Export a GitHub token with Copilot "
+            "access (COPILOT_GITHUB_TOKEN=<token>) and try again.",
+            file=sys.stderr,
+        )
+        sys.exit(1)
 
 
 def build_adapter(runtime: str, model: str | None, session_budget_usd: float) -> Any:
@@ -1474,6 +1627,19 @@ def main() -> int:
         "--continue", dest="continue_run_id", default=None, help="Run ID to resume."
     )
     parser.add_argument(
+        "--status",
+        nargs="?",
+        const="__all__",
+        default=None,
+        metavar="RUN_ID",
+        help="List every run (status, cost), or detail one RUN_ID. Starts no agent session.",
+    )
+    parser.add_argument(
+        "--check-autostart",
+        action="store_true",
+        help="Print 'on' or 'off' for the /pipeline autostart hook. Starts no agent session.",
+    )
+    parser.add_argument(
         "--report-miss",
         dest="report_miss_run_id",
         default=None,
@@ -1498,6 +1664,9 @@ def main() -> int:
     parser.add_argument("--session-timeout-sec", type=float, default=900.0)
     args = parser.parse_args()
 
+    if args.runtime == "copilot":
+        _require_copilot_ready()
+
     session_usd, task_usd = default_limits(
         planned=bool(
             args.full or args.quick or args.task or args.continue_run_id
@@ -1515,6 +1684,14 @@ def main() -> int:
     repo_root = project_root or ROOT
     runs_root = project_runs_root(project_root) if project_root else None
     runs_dir = runs_root or (ROOT / "pipeline-runs" / "developer")
+
+    if args.check_autostart:
+        print("off" if autostart_opt_out(repo_root) else "on")
+        return 0
+
+    if args.status is not None:
+        run_id = None if args.status == "__all__" else args.status
+        return _print_status(runs_dir, run_id)
 
     if args.report_miss_run_id:
         if args.continue_run_id:
@@ -1545,6 +1722,10 @@ def main() -> int:
                 "Next:    python3 tools/pipeline.py --continue "
                 f"{result['run_id']} --yes   (or --no)"
             )
+        if result["status"] in {"DONE", "STOPPED"} or result["status"].startswith(
+            "WAITING_FOR_"
+        ):
+            _notify_desktop(result["run_id"], result["status"])
         return 0
 
     if args.continue_run_id:
@@ -1585,6 +1766,8 @@ def main() -> int:
 
     run_id = result["run_id"]
     run_dir = runs_dir / run_id
+    if result["status"] in {"DONE", "STOPPED"}:
+        _maybe_auto_propose_rule(ROOT, adapter, run_dir, result)
     print(f"Run ID:  {run_id}")
     print(f"Status:  {result['status']}")
     print(f"Runtime: {result['runtime']} ({result['model']})")
@@ -1597,7 +1780,9 @@ def main() -> int:
         print("         move each into pipeline-checks/developer/cases/case_<run-id>, run")
         print("         tools/checksum.py --write pipeline-checks/developer, commit, then:")
         print(f"         python3 tools/pipeline.py --continue {round_state['run_id']} --yes")
-    elif round_state["status"] == "WAITING_FOR_APPROVAL":
+    elif round_state["status"] == "WAITING_FOR_APPROVAL" and round_state.get(
+        "improvement_proposal"
+    ):
         print(f"Improve: {round_state['improvement_proposal']['summary']}")
         print(f"         python3 tools/pipeline.py --continue {round_state['run_id']} --yes|--no")
     if result["status"] == "WAITING_FOR_GO":
@@ -1605,9 +1790,14 @@ def main() -> int:
         print(f"Task:    {run_dir / 'task.json'}")
         summary = result.get("plan_summary")
         if summary:
+            cap_text = (
+                f"${summary['max_task_usd']:.2f}"
+                if summary["max_task_usd"] is not None
+                else "no cap set"
+            )
             print(
                 f"Scope:   {summary['features']} feature(s), {summary['stories']} story/ies, "
-                f"{summary['tasks']} task(s) | max total spend ${summary['max_task_usd']:.2f}"
+                f"{summary['tasks']} task(s) | max total spend {cap_text}"
             )
         again = f" --project {shlex.quote(str(project_root))}" if project_root else ""
         print(f"Next:    python3 tools/pipeline.py --continue {run_id}{again} --yes   (or --no)")
@@ -1615,12 +1805,21 @@ def main() -> int:
         again = f" --project {shlex.quote(str(project_root))}" if project_root else ""
         print(f"Reason:  the change needs files the plan did not list: {result['out_of_scope']}")
         print(f"Next:    python3 tools/pipeline.py --continue {run_id}{again} --yes   (or --no)")
+    elif result["status"] == "WAITING_FOR_APPROVAL" and result.get("rule_proposal"):
+        rp = result["rule_proposal"]
+        print(f"Role:    {rp['role']}")
+        print(f"Rule:    {rp['rule']}")
+        print(f"Summary: {rp['summary']}")
+        again = f" --project {shlex.quote(str(project_root))}" if project_root else ""
+        print(f"Next:    python3 tools/pipeline.py --continue {run_id}{again} --yes   (or --no)")
     elif result["status"] == "DONE":
         print(f"Branch:  {result['branch']} (ready for `git merge {result['branch']}`)")
         if result.get("modified_existing_tests"):
             print(f"Notice:  Modified existing test files: {result['modified_existing_tests']}")
     elif result["status"] == "STOPPED":
         print(f"Reason:  {result.get('stop_reason')}")
+    if result["status"] in {"DONE", "STOPPED"} or result["status"].startswith("WAITING_FOR_"):
+        _notify_desktop(run_id, result["status"])
     return 0 if result["status"] != "STOPPED" else 1
 
 

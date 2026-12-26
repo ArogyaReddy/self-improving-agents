@@ -35,8 +35,8 @@ class PersonaTests(unittest.TestCase):
 
 class LimitTests(unittest.TestCase):
     def test_planned_runs_get_room_to_finish_and_lite_runs_stay_cheap(self) -> None:
-        self.assertEqual(default_limits(planned=True), (3.0, 10.0))
-        self.assertEqual(default_limits(planned=False), (0.80, 5.0))
+        self.assertEqual(default_limits(planned=True), (3.0, None))
+        self.assertEqual(default_limits(planned=False), (0.80, None))
         self.assertEqual(ClaudeAdapter(project_root=ROOT).timeout_sec, 900.0)
 
     def test_a_stopped_session_keeps_what_it_cost(self) -> None:

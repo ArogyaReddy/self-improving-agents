@@ -7,6 +7,27 @@ argument-hint: "[--full] [--project <path>] [--quick] [--runtime claude|copilot]
 
 `/pipeline` is the start button for `tools/pipeline.py` — do not implement the task yourself in this chat session.
 
+## Also triggered by the autostart hook
+
+Besides an explicit `/pipeline` invocation, a project's `UserPromptSubmit` hook
+(`pipeline/hooks/pipeline-autostart.sh`) runs on every prompt and, for an ordinary
+build/fix/feature request, injects mandatory additional context telling the model to
+use `/pipeline` instead of implementing the change directly in chat. The hook can
+inject that context on every prompt, but it cannot itself force the model to call a
+tool — it is a nudge the model is expected to follow, not an enforced gate.
+
+### Opting out of the autostart hook
+
+A project's Manager can turn the hook off for that project in either of two ways:
+
+- Create a `.pipeline-no-autostart` marker file at the repo root (any content, even
+  empty); or
+- Set the environment variable `PIPELINE_AUTOSTART` to `0` or `false`
+  (case-insensitive) wherever Claude Code runs.
+
+Check the current state without starting a session via
+`python3 tools/pipeline.py --check-autostart`, which prints `on` or `off`.
+
 ## How to invoke
 
 Run `python3 tools/pipeline.py` using Bash with the arguments the user supplied:
@@ -53,6 +74,8 @@ python3 tools/pipeline.py --continue <run-id> --yes   # or --no
 ```
 
 Add `--project <path>` for a project run. `--yes` writes `pipeline/rules/<role>.md`, which then needs committing. Show the user the proposed rule; do not decide for them.
+
+Most runs no longer need this command at all: a rule is now proposed automatically whenever a run stops, needed a fix, or had its scope hand-extended. The run still pauses the same way, and the Manager's `--continue --yes` or `--continue --no` still decides. Use `--report-miss` yourself only for a miss the pipeline did not already catch on its own.
 
 ## Show which agent is working
 
