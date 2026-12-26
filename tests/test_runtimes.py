@@ -2,11 +2,20 @@
 
 from __future__ import annotations
 
+import json
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
-from tools.runtimes import ClaudeAdapter, CopilotAdapter
+from tools.runtimes import (
+    ClaudeAdapter,
+    CopilotAdapter,
+    InfraError,
+    RuntimeStoppedError,
+    SessionBudgetExceeded,
+)
 from tools.schemas import (
     CHECKER_SCHEMA,
     SchemaValidationError,
@@ -16,6 +25,12 @@ from tools.schemas import (
 )
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def _fake_proc(
+    stdout: str = "", stderr: str = "", returncode: int = 0
+) -> subprocess.CompletedProcess[str]:
+    return subprocess.CompletedProcess(["fake"], returncode, stdout, stderr)
 
 
 class SchemaAndRuntimeAdapterTests(unittest.TestCase):
@@ -118,6 +133,83 @@ class SchemaAndRuntimeAdapterTests(unittest.TestCase):
             self.assertIn("--excluded-tools=store_memory,vote_memory", cmd)
             self.assertIn("--deny-tool", cmd)
             self.assertEqual(usage_file.parent, meta_dir)
+
+    def test_claude_adapter_raises_session_budget_exceeded_with_cost(self) -> None:
+        envelope = {"subtype": "error_max_budget_usd", "total_cost_usd": 0.81}
+        with tempfile.TemporaryDirectory() as tmp:
+            work_dir = Path(tmp) / "work"
+            work_dir.mkdir()
+            meta_dir = Path(tmp) / "meta"
+            adapter = ClaudeAdapter(project_root=ROOT, model="claude-sonnet-5", budget_usd=0.50)
+            with patch(
+                "tools.runtimes.run_sandboxed",
+                return_value=_fake_proc(stdout=json.dumps(envelope)),
+            ):
+                with self.assertRaises(SessionBudgetExceeded) as ctx:
+                    adapter.run_role(
+                        role="developer", prompt="x", work_dir=work_dir, session_meta_dir=meta_dir
+                    )
+            self.assertIsInstance(ctx.exception, RuntimeStoppedError)
+            self.assertEqual(ctx.exception.cost_usd, 0.81)
+
+    def test_claude_adapter_unrelated_error_stays_infra_error(self) -> None:
+        envelope = {"is_error": True, "result": "rate limit exceeded", "total_cost_usd": 0.05}
+        with tempfile.TemporaryDirectory() as tmp:
+            work_dir = Path(tmp) / "work"
+            work_dir.mkdir()
+            meta_dir = Path(tmp) / "meta"
+            adapter = ClaudeAdapter(project_root=ROOT, model="claude-sonnet-5", budget_usd=0.50)
+            with patch(
+                "tools.runtimes.run_sandboxed",
+                return_value=_fake_proc(stdout=json.dumps(envelope)),
+            ):
+                with self.assertRaises(InfraError) as ctx:
+                    adapter.run_role(
+                        role="developer", prompt="x", work_dir=work_dir, session_meta_dir=meta_dir
+                    )
+            self.assertIsInstance(ctx.exception, RuntimeStoppedError)
+            self.assertNotIsInstance(ctx.exception, SessionBudgetExceeded)
+
+    def test_copilot_adapter_raises_session_budget_exceeded_on_credit_cap(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            work_dir = Path(tmp) / "work"
+            work_dir.mkdir()
+            meta_dir = Path(tmp) / "meta"
+            adapter = CopilotAdapter(project_root=ROOT, model="claude-sonnet-4.5", max_credits=30)
+
+            def _run_sandboxed(**kwargs: object) -> subprocess.CompletedProcess[str]:
+                cmd = kwargs["cmd"]
+                usage_file = Path(cmd[cmd.index("--usage-output-file") + 1])
+                usage_file.write_text(
+                    json.dumps({"totalPremiumRequestCost": 1.23}), encoding="utf-8"
+                )
+                return _fake_proc(
+                    stderr="Error: --max-ai-credits limit of 30 reached", returncode=1
+                )
+
+            with patch("tools.runtimes.run_sandboxed", side_effect=_run_sandboxed):
+                with self.assertRaises(SessionBudgetExceeded) as ctx:
+                    adapter.run_role(
+                        role="developer", prompt="x", work_dir=work_dir, session_meta_dir=meta_dir
+                    )
+            self.assertIsInstance(ctx.exception, RuntimeStoppedError)
+            self.assertEqual(ctx.exception.cost_usd, 1.23)
+
+    def test_copilot_adapter_ordinary_error_stays_plain_runtime_stopped_error(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            work_dir = Path(tmp) / "work"
+            work_dir.mkdir()
+            meta_dir = Path(tmp) / "meta"
+            adapter = CopilotAdapter(project_root=ROOT, model="claude-sonnet-4.5", max_credits=30)
+            with patch(
+                "tools.runtimes.run_sandboxed",
+                return_value=_fake_proc(stderr="Error: something went wrong", returncode=1),
+            ):
+                with self.assertRaises(RuntimeStoppedError) as ctx:
+                    adapter.run_role(
+                        role="developer", prompt="x", work_dir=work_dir, session_meta_dir=meta_dir
+                    )
+            self.assertNotIsInstance(ctx.exception, SessionBudgetExceeded)
 
 
 if __name__ == "__main__":

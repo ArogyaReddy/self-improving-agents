@@ -12,14 +12,14 @@ The one place for what is done and what is left. An item is Done only when its "
 | 2 | Claude Code CLI and VS Code, from this repo | A real run finishes on each | ✅ Done |
 | 3 | Other git projects (`--project`) | A real run delivers a branch there | ✅ Done (small tasks on Axon) |
 | 4 | Features, stories and tasks planning (3.2a) | A plan with 2 or more stories is built by real agents | ⚠️ Built, tested with stand-in agents only |
-| 5 | Learning from misses (3.6) | Every stopped, failed or hand-fixed run proposes a rule without being reported | ⚠️ Partial: you report the miss |
-| 6 | Progress and status | One status command, and a notification when a run pauses or ends | ⚠️ Partial: live stage messages only |
-| 7 | Starts without `/pipeline` | An ordinary build request starts it, with an opt-out | ❌ Not started |
-| 8 | Plugin: install once, use anywhere (`05-axon-pipeline-plugin-plan.md`) | Installed from the marketplace and run in another project | ❌ Plan only, not built |
-| 9 | Copilot CLI | A real run finishes with `--runtime copilot` | ❌ Needs your `copilot` login, then testing |
-| 10 | Copilot in VS Code and VS Code Insiders | A real run started from each window | ❌ Never tested |
+| 5 | Learning from misses (3.6) | Every stopped, failed or hand-fixed run proposes a rule without being reported | ⚠️ Built, tested with a stand-in `FakeRuntimeAdapter` only, not a live agent round |
+| 6 | Progress and status | One status command, and a notification when a run pauses or ends | ⚠️ Built: `--status` and the pause/end desktop notification are both in, tested with a mocked notifier only, not yet seen on a person's own desktop |
+| 7 | Starts without `/pipeline` | An ordinary build request starts it, with an opt-out | ⚠️ Built and tested with a fake runtime against temporary projects: `pipeline/hooks/pipeline-autostart.sh`, `autostart_opt_out()` and `--check-autostart` are in, but the hook only injects mandatory context (it cannot force a tool call); proving it with a live agent session in a real external project still needs a person |
+| 8 | Plugin: install once, use anywhere (`05-axon-pipeline-plugin-plan.md`) | Installed from the marketplace and run in another project | ⚠️ Built and tested with a fake runtime against temporary projects: `tools/build_plugin.py`'s `build()` (Claude Code plugin bundle) and `install_copilot_kit()` (Copilot's `.github/`-based equivalent) both run a lite task to `DONE` from their own vendored `lib/`; proving it with a live agent session in a real external project, and publishing to the shared axon marketplace, both still need a person |
+| 9 | Copilot CLI | A real run finishes with `--runtime copilot` | ❌ Not yet run — see the ordered checklist in section 8 (steps 1–3) |
+| 10 | Copilot in VS Code and VS Code Insiders | A real run started from each window | ❌ Not yet tested — see the ordered checklist in section 8 (steps 5–6) |
 
-Open defects: ISS-0038 (the story build loop copies the flat build loop).
+Open defects: none. ISS-0038 (the story build loop copied the flat build loop) is fixed: both now share `_run_attempt_loop`.
 
 ## 1. Goal
 
@@ -320,8 +320,24 @@ A **session** is a new agent with a fresh memory. A **call** is each time an age
 8. **Done:** Verified hidden tests and reference solutions across all 20 check tasks (`tools/replay.py --validate-checks`) and ran M3 rehearsal.
 9. **Done (local tooling):** Installed `uv` and created `~/.axon/envs/self-improving-agents` (Python 3.12.16, `pytest==8.3.5`, `ruff==0.9.10`, `playwright==1.51.0`).
 
-**Still pending (requires your personal account login / GUI):**
-- **Copilot CLI sign-in (needed before live `--runtime copilot` runs & dual-runtime M4 comparisons):** run `copilot` in your terminal and type `/login`, then export a GitHub fine-grained token (`Copilot Requests` permission) as `COPILOT_GITHUB_TOKEN` for isolated `COPILOT_HOME` pipeline runs.
+**Still pending (requires your personal account login / GUI) — do these in order:**
+
+1. **[command]** Sign in to the Copilot CLI: run `copilot` in your terminal, then type `/login` and follow its browser prompt.
+2. **[command, shell-only]** Create a GitHub fine-grained personal access token with the `Copilot Requests` permission, then export it for the current shell session only — never write it to a file that gets committed (not `.env`, not a config file checked into git):
+   ```
+   export COPILOT_GITHUB_TOKEN=<paste the token here>
+   ```
+   This variable is read fresh from your shell each run; nothing in this repo persists it to disk.
+3. **[command]** Run one real live task with `--runtime copilot` to confirm item 9 of the Progress tracker, e.g.:
+   ```
+   python3 tools/pipeline.py --runtime copilot --goal "<a small real goal>"
+   ```
+   and watch it reach `DONE` or a clean `STOPPED`.
+4. **[command]** Install the plugin/kit built in `05-axon-pipeline-plugin-plan.md` (`tools/build_plugin.py`) into a separate real project (not this repo) and try it there, confirming item 8 of the Progress tracker with a live agent instead of the fake-runtime tests.
+5. **[GUI]** Open that separate project in **VS Code** and run `/pipeline` from its chat panel, confirming the first half of item 10 of the Progress tracker.
+6. **[GUI]** Open the same project in **VS Code Insiders** (a separate build from VS Code, so this is its own explicit check, not assumed identical to step 5) and run `/pipeline` from its chat panel, confirming the second half of item 10 of the Progress tracker.
+
+**Optional, not required for the above:**
 - **Optional CLI token for empty `CLAUDE_CONFIG_DIR`:** Claude pipeline runs already work out-of-the-box via Keychain OAuth + `sandbox-exec` project-slug isolation; run `claude setup-token` (`CLAUDE_CODE_OAUTH_TOKEN`) only if you also want a separate `CLAUDE_CONFIG_DIR`.
 - **Optional PATH alias:** add `code-insiders` to `PATH` from VS Code Insiders (`Shell Command: Install 'code-insiders' command in PATH`) if you want to launch Insiders from a terminal.
 
