@@ -15,6 +15,8 @@ For setting up this pipeline on a new laptop and using it day to day.
 
 On a work laptop, check that your company allows Claude Code, plugins and this code on that machine.
 
+**Only want to use it on your projects?** You need one file, `pipeline/axon-pipeline-office.zip`. Unzip it and follow `START-HERE.md` inside. The rest of this guide is for working on the pipeline itself. After changing the pipeline, run `python3 tools/package_office.py` and commit the zip.
+
 ## 2. Move the code to the new laptop
 
 The repository has no remote, so carry it as one file.

@@ -145,7 +145,7 @@ def _check_required_sources(repo_root: Path, sources: list[Path] | None = None) 
 
 def _ignore_pycache(_dir: str, names: list[str]) -> set[str]:
     skip = ("__pycache__", "node_modules")
-    return {n for n in names if n in skip or n.endswith((".pyc", ".pyo"))}
+    return {n for n in names if n in skip or n.endswith((".pyc", ".pyo", ".zip"))}
 
 
 def _write_json(path: Path, payload: dict) -> None:
