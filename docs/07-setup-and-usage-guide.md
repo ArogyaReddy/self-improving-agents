@@ -128,7 +128,7 @@ Your goal
 
 ### When the pipeline waits for you
 
-You get a macOS notification when a run pauses or ends.
+You get a macOS notification when a run pauses or ends. Set `PIPELINE_NOTIFY=0` to turn them off.
 
 | Status | Meaning | Do |
 |---|---|---|

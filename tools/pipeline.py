@@ -1549,7 +1549,7 @@ def _print_status(runs_dir: Path, run_id: str | None = None) -> int:
 
 def _notify_desktop(run_id: str, status: str) -> None:
     """Best-effort desktop ping for a pause/end; must never affect the run's own outcome."""
-    if not shutil.which("osascript"):
+    if os.environ.get("PIPELINE_NOTIFY", "").strip() == "0" or not shutil.which("osascript"):
         return
     try:
         subprocess.run(

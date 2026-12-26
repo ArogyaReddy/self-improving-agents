@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+import os
 import subprocess
 import sys
 import tempfile
@@ -72,6 +73,19 @@ def _run_id_from(printed: str) -> str:
     raise AssertionError(f"no 'Run ID:' line found in:\n{printed}")
 
 
+class NotificationsOffTests(unittest.TestCase):
+    def test_the_test_suite_runs_with_notifications_off(self) -> None:
+        self.assertEqual(os.environ.get("PIPELINE_NOTIFY"), "0")
+
+    def test_the_off_switch_sends_nothing(self) -> None:
+        with mock.patch.dict(os.environ, {"PIPELINE_NOTIFY": "0"}), mock.patch.object(
+            pipeline.shutil, "which", return_value="/usr/bin/osascript"
+        ), mock.patch.object(pipeline.subprocess, "run") as run:
+            pipeline._notify_desktop("run-123", "DONE")
+        run.assert_not_called()
+
+
+@mock.patch.dict(os.environ, {"PIPELINE_NOTIFY": "1"})
 class NotifyDesktopHelperTests(unittest.TestCase):
     def test_fires_osascript_naming_run_id_and_status_when_available(self) -> None:
         with mock.patch.object(
