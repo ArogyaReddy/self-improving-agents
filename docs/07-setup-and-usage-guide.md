@@ -153,15 +153,32 @@ Each has `plan.md`, `progress.log`, `diff.patch`, `findings.json` and `state.jso
 
 ## 7. Copilot
 
-The Copilot path is built but has **not been run for real**. To try it:
+Copilot CLI works: lite and `--full` runs have been run for real. VS Code and VS Code Insiders are not yet confirmed.
+
+**Token, once per laptop.** On github.com: Settings, Developer settings, Fine-grained personal access tokens. Add the account permission **Copilot Requests**. Then in your terminal:
 
 ```bash
-copilot            # then /login
-export COPILOT_GITHUB_TOKEN=...     # never commit this
-python3 tools/build_plugin.py --runtime copilot --target-project /path/to/project
+read -rs T && (umask 077; printf '%s' "$T" > ~/.copilot-pipeline-token) && unset T
 ```
 
-Section 8 of [04-pipeline-plan.md](04-pipeline-plan.md) has the steps to check the CLI, VS Code and VS Code Insiders.
+The pipeline reads that file itself. Never commit or paste the token. When it expires, run the line again.
+
+**Add the kit to a project** (the project also needs `.axon/config.json`, section 5):
+
+```bash
+python3 ~/self-improving-agents/tools/build_plugin.py --runtime copilot --target-project /path/to/project
+cd /path/to/project && git add -A .github && git commit -m "add pipeline kit"
+```
+
+**Run it.** In the terminal, from the project:
+
+```bash
+python3 .github/pipeline-kit/lib/tools/pipeline.py --runtime copilot --project . --goal "..."
+```
+
+In VS Code or Insiders, open the project, set Copilot Chat to agent mode and type `/pipeline <what you want>`.
+
+The model is `auto` by default. Add `--model <name>` if your plan offers others.
 
 ## 8. If something fails
 
@@ -171,7 +188,7 @@ Section 8 of [04-pipeline-plan.md](04-pipeline-plan.md) has the steps to check t
 | `no verify commands` | Add `.axon/config.json` and commit it |
 | `uncommitted changes` | Commit or stash your work |
 | `a branch named 'task' blocks ...` | Rename that branch |
-| `copilot_not_authenticated` | `copilot`, then `/login`, then export the token |
+| `copilot_not_authenticated` or `COPILOT_GITHUB_TOKEN is not set` | Save a fresh token (section 7) |
 | A run stopped | `--status <run-id>` shows why |
 
 ## 9. Good to know

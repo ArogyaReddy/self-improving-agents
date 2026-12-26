@@ -132,7 +132,7 @@ To see the practice app: `cd practice-repo && $PY -m mini_roll.server`, then ope
 
 ## Status and limits
 
-See the Progress tracker in [the plan](docs/04-pipeline-plan.md). Not proven yet: any live Copilot call, a kept playbook change, and calibration and replay under the tightened sandbox.
+See the Progress tracker in [the plan](docs/04-pipeline-plan.md). Not proven yet: Copilot from the VS Code windows, a kept playbook change, and calibration and replay under the tightened sandbox.
 
 **Keep in mind:**
 - Benchmark scores apply to Python tasks in Mini-ROLL, not to all software work.

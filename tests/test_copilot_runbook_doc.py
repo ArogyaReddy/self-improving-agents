@@ -54,13 +54,12 @@ class CopilotRunbookDocTests(unittest.TestCase):
         )
         self.assertIn("section 8", row_9)
         self.assertIn("section 8", row_10)
-        for row in (row_9, row_10):
-            self.assertIn("❌", row)
-            self.assertNotIn("✅", row)
-            self.assertFalse(
-                re.search(r"\bDONE\b", row, re.IGNORECASE),
-                msg=f"row claims completion: {row}",
-            )
+        # The CLI has had live runs; the VS Code windows still need a person.
+        self.assertNotIn("✅", row_10)
+        self.assertFalse(
+            re.search(r"\bDONE\b", row_10, re.IGNORECASE),
+            msg=f"row claims completion: {row_10}",
+        )
 
     def test_no_instruction_to_commit_the_token(self) -> None:
         section = _section_8(PLAN_MD.read_text(encoding="utf-8"))

@@ -186,12 +186,20 @@ $PY tools/replay.py --validate-checks
 <li>A Claude account usage limit stops a run. Resume it after the reset with <code>--continue &lt;run-id&gt; --yes</code>.</li>
 </ul>
 <h2 id="7-copilot">7. Copilot</h2>
-<p>The Copilot path is built but has <strong>not been run for real</strong>. To try it:</p>
-<pre><code class="language-bash">copilot            # then /login
-export COPILOT_GITHUB_TOKEN=...     # never commit this
-python3 tools/build_plugin.py --runtime copilot --target-project /path/to/project
+<p>Copilot CLI works: lite and <code>--full</code> runs have been run for real. VS Code and VS Code Insiders are not yet confirmed.</p>
+<p><strong>Token, once per laptop.</strong> On github.com: Settings, Developer settings, Fine-grained personal access tokens. Add the account permission <strong>Copilot Requests</strong>. Then in your terminal:</p>
+<pre><code class="language-bash">read -rs T &amp;&amp; (umask 077; printf &#39;%s&#39; &quot;$T&quot; &gt; ~/.copilot-pipeline-token) &amp;&amp; unset T
 </code></pre>
-<p>Section 8 of <a href="04-pipeline-plan.md">04-pipeline-plan.md</a> has the steps to check the CLI, VS Code and VS Code Insiders.</p>
+<p>The pipeline reads that file itself. Never commit or paste the token. When it expires, run the line again.</p>
+<p><strong>Add the kit to a project</strong> (the project also needs <code>.axon/config.json</code>, section 5):</p>
+<pre><code class="language-bash">python3 ~/self-improving-agents/tools/build_plugin.py --runtime copilot --target-project /path/to/project
+cd /path/to/project &amp;&amp; git add -A .github &amp;&amp; git commit -m &quot;add pipeline kit&quot;
+</code></pre>
+<p><strong>Run it.</strong> In the terminal, from the project:</p>
+<pre><code class="language-bash">python3 .github/pipeline-kit/lib/tools/pipeline.py --runtime copilot --project . --goal &quot;...&quot;
+</code></pre>
+<p>In VS Code or Insiders, open the project, set Copilot Chat to agent mode and type <code>/pipeline &lt;what you want&gt;</code>.</p>
+<p>The model is <code>auto</code> by default. Add <code>--model &lt;name&gt;</code> if your plan offers others.</p>
 <h2 id="8-if-something-fails">8. If something fails</h2>
 <table>
 <thead>
@@ -217,8 +225,8 @@ python3 tools/build_plugin.py --runtime copilot --target-project /path/to/projec
 <td>Rename that branch</td>
 </tr>
 <tr>
-<td><code>copilot_not_authenticated</code></td>
-<td><code>copilot</code>, then <code>/login</code>, then export the token</td>
+<td><code>copilot_not_authenticated</code> or <code>COPILOT_GITHUB_TOKEN is not set</code></td>
+<td>Save a fresh token (section 7)</td>
 </tr>
 <tr>
 <td>A run stopped</td>

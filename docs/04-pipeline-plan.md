@@ -16,8 +16,8 @@ The one place for what is done and what is left. An item is Done only when its "
 | 6 | Progress and status | One status command, and a notification when a run pauses or ends | ⚠️ Built: `--status` and the pause/end desktop notification are both in, tested with a mocked notifier only, not yet seen on a person's own desktop |
 | 7 | Starts without `/pipeline` | An ordinary build request starts it, with an opt-out | ⚠️ Built and tested with a fake runtime against temporary projects: `pipeline/hooks/pipeline-autostart.sh`, `autostart_opt_out()` and `--check-autostart` are in, but the hook only injects mandatory context (it cannot force a tool call); proving it with a live agent session in a real external project still needs a person |
 | 8 | Plugin: install once, use anywhere (`05-axon-pipeline-plugin-plan.md`) | Installed from the marketplace and run in another project | ✅ Done for Claude Code: installed from a local marketplace and run with real agents in another project. Publishing to the shared Axon marketplace is manual |
-| 9 | Copilot CLI | A real run finishes with `--runtime copilot` | ❌ Not yet run — see the ordered checklist in section 8 (steps 1–3) |
-| 10 | Copilot in VS Code and VS Code Insiders | A real run started from each window | ❌ Not yet tested — see the ordered checklist in section 8 (steps 5–6) |
+| 9 | Copilot CLI | A real run finishes with `--runtime copilot` | ✅ Done: lite and `--full` runs with `--runtime copilot` delivered a branch (2026-12-25). Setup: section 8 and the setup guide |
+| 10 | Copilot in VS Code and VS Code Insiders | A real run started from each window | ⚠️ Kit and `/pipeline` skill installed; a person still has to start a run from each window (section 8, steps 5–6) |
 
 Open defects: none. ISS-0038 (the story build loop copied the flat build loop) is fixed: both now share `_run_attempt_loop`.
 
