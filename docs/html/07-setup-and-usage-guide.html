@@ -1,0 +1,236 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Setup and usage guide</title><style>body{font:15px/1.6 -apple-system,Segoe UI,Roboto,sans-serif;max-width:980px;margin:2rem auto;padding:0 1.2rem;color:#1f2328}
+h1,h2,h3{line-height:1.25}h1{border-bottom:2px solid #d0d7de;padding-bottom:.3em}h2{border-bottom:1px solid #d0d7de;padding-bottom:.25em;margin-top:2em}
+table{border-collapse:collapse;width:100%;margin:1em 0;font-size:14px}th,td{border:1px solid #d0d7de;padding:6px 10px;vertical-align:top}th{background:#f6f8fa;text-align:left}tr:nth-child(even) td{background:#fbfcfd}
+code{background:#eff1f3;padding:.1em .35em;border-radius:4px;font-size:90%}pre{background:#f6f8fa;padding:12px;border-radius:6px;overflow:auto}pre code{background:none;padding:0}
+blockquote{margin:1em 0;padding:.4em 1em;border-left:4px solid #d0d7de;color:#57606a}
+.alert{color:#1f2328;border-radius:4px}.note{border-color:#0969da;background:#ddf4ff}.tip{border-color:#1a7f37;background:#dafbe1}.important{border-color:#8250df;background:#fbefff}.warning{border-color:#9a6700;background:#fff8c5}.caution{border-color:#cf222e;background:#ffebe9}
+img{max-width:100%;border-radius:6px}pre.mermaid{background:none;text-align:center}
+nav.toc{background:#f6f8fa;border:1px solid #d0d7de;border-radius:6px;padding:.6em 1.2em;font-size:14px}nav.toc a{text-decoration:none}
+@media print{nav.toc{display:none}body{max-width:none}}</style></head><body><h1>Setup and usage guide</h1><nav class="toc"><b>Contents</b><ol><li><a href="#1-before-you-start">1. Before you start</a></li><li><a href="#2-move-the-code-to-the-new-laptop">2. Move the code to the new laptop</a></li><li><a href="#3-install">3. Install</a></li><li><a href="#4-check-the-install">4. Check the install</a></li><li><a href="#5-use-it-from-any-project-plugin">5. Use it from any project (plugin)</a></li><li><a href="#6-daily-use">6. Daily use</a></li><li><a href="#7-copilot">7. Copilot</a></li><li><a href="#8-if-something-fails">8. If something fails</a></li><li><a href="#9-good-to-know">9. Good to know</a></li></ol></nav>
+<p>For setting up this pipeline on a new laptop and using it day to day.</p>
+<h2 id="1-before-you-start">1. Before you start</h2>
+<table>
+<thead>
+<tr>
+<th>Need</th>
+<th>Why</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>macOS</strong></td>
+<td>The agent sandbox uses <code>sandbox-exec</code>. It does not run on Windows or Linux</td>
+</tr>
+<tr>
+<td><a href="https://claude.com/claude-code">Claude Code</a>, signed in</td>
+<td>Runs the agents</td>
+</tr>
+<tr>
+<td><code>git</code></td>
+<td>Every run works from a commit and delivers a branch</td>
+</tr>
+<tr>
+<td><a href="https://docs.astral.sh/uv/"><code>uv</code></a></td>
+<td>Creates the Python 3.12 environment</td>
+</tr>
+<tr>
+<td>Node.js</td>
+<td>Builds the HTML docs and drives browser tests</td>
+</tr>
+<tr>
+<td>Google Chrome</td>
+<td>The Tester uses it for web pages</td>
+</tr>
+</tbody></table>
+<p>On a work laptop, check that your company allows Claude Code, plugins and this code on that machine.</p>
+<h2 id="2-move-the-code-to-the-new-laptop">2. Move the code to the new laptop</h2>
+<p>The repository has no remote, so carry it as one file.</p>
+<p>On the old laptop:</p>
+<pre><code class="language-bash">cd ~/02-ai/self-improving-agents
+git bundle create ~/self-improving-agents.bundle main
+</code></pre>
+<p>Copy <code>~/self-improving-agents.bundle</code> to the new laptop, then:</p>
+<pre><code class="language-bash">git clone ~/self-improving-agents.bundle ~/self-improving-agents
+cd ~/self-improving-agents
+</code></pre>
+<p>To bring over later changes, create the bundle again, copy it to the same place and run <code>git pull</code>.</p>
+<h2 id="3-install">3. Install</h2>
+<p>The Python environment must be at exactly this path. The pipeline and the plugin both look for it there.</p>
+<pre><code class="language-bash">uv venv --python 3.12 ~/.axon/envs/self-improving-agents
+uv pip install --python ~/.axon/envs/self-improving-agents/bin/python \
+  pytest==8.3.5 ruff==0.9.10 playwright==1.51.0
+npm ci --prefix tools
+</code></pre>
+<h2 id="4-check-the-install">4. Check the install</h2>
+<pre><code class="language-bash">PY=~/.axon/envs/self-improving-agents/bin/python
+$PY -m pytest
+$PY tools/checksum.py --verify pipeline-checks/developer
+$PY tools/replay.py --validate-checks
+</code></pre>
+<p>Expect: all tests pass, <code>OK: Verified 120 locked files</code>, and <code>OK: Validated 14 train case(s) and 6 hold-out case(s)</code>. None of these call a model or cost money.</p>
+<p>Then one small real run on the built-in practice app (it cost about $0.10 to $0.20 when measured):</p>
+<pre><code class="language-bash">python3 tools/pipeline.py --goal &quot;Add &#39;bereavement leave&#39; as a knowledge topic&quot;
+</code></pre>
+<p><code>Status: DONE</code> and a <code>task/&lt;run-id&gt;</code> branch mean the setup works.</p>
+<h2 id="5-use-it-from-any-project-plugin">5. Use it from any project (plugin)</h2>
+<p>Build the plugin once:</p>
+<pre><code class="language-bash">python3 tools/build_plugin.py ~/axon-pipeline-plugin
+</code></pre>
+<p>In Claude Code:</p>
+<pre><code>/plugin marketplace add ~/axon-pipeline-plugin
+/plugin install axon-pipeline@axon-pipeline-marketplace
+</code></pre>
+<p>Restart Claude Code. After updating this repository, rebuild and reinstall.</p>
+<h3>Prepare each project once</h3>
+<p>The project must be a git repository with at least one commit, and you run from its top folder. Add <code>.axon/config.json</code> with the commands that prove your code works, and commit it:</p>
+<pre><code class="language-json">{ &quot;verify&quot;: { &quot;commands&quot;: [&quot;npm run lint&quot;, &quot;npm test&quot;] } }
+</code></pre>
+<p>Use your project&#39;s own commands, for example <code>pytest -q</code>. They run in a sandbox with limited network, so they must work without downloading anything. Optional: <code>&quot;protected&quot;: { &quot;paths&quot;: [&quot;...&quot;] }</code> lists files no agent may change.</p>
+<h3>Automatic start</h3>
+<p>With the plugin installed, a build or fix request in <strong>any</strong> project is pointed at the pipeline. It is an instruction to the model, not a lock.</p>
+<ul>
+<li>Switch off for one project: add an empty file <code>.pipeline-no-autostart</code> at its top folder.</li>
+<li>Switch off everywhere: set <code>PIPELINE_AUTOSTART=0</code>.</li>
+<li>Start it by hand at any time: <code>/axon-pipeline:pipeline &lt;what you want&gt;</code>.</li>
+</ul>
+<h2 id="6-daily-use">6. Daily use</h2>
+<p>In Claude Code, from your project, say what you want. From a terminal, run these in this repository and add <code>--project /path/to/project</code> for another project.</p>
+<table>
+<thead>
+<tr>
+<th>You want</th>
+<th>Command</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>A small, clear change</td>
+<td><code>python3 tools/pipeline.py --goal &quot;...&quot;</code></td>
+</tr>
+<tr>
+<td>A feature, planned as stories and tasks</td>
+<td><code>python3 tools/pipeline.py --full --goal &quot;...&quot;</code></td>
+</tr>
+<tr>
+<td>Approve or reject at a pause</td>
+<td><code>python3 tools/pipeline.py --continue &lt;run-id&gt; --yes</code> (or <code>--no</code>)</td>
+</tr>
+<tr>
+<td>See all runs, or one run</td>
+<td><code>python3 tools/pipeline.py --status</code> (or <code>--status &lt;run-id&gt;</code>)</td>
+</tr>
+<tr>
+<td>Report something a run missed</td>
+<td><code>python3 tools/pipeline.py --report-miss &lt;run-id&gt; --kind missed-requirement --goal &quot;...&quot;</code></td>
+</tr>
+<tr>
+<td>Limit total spend for a run</td>
+<td>add <code>--max-task-usd 20</code></td>
+</tr>
+</tbody></table>
+<h3>What happens in a <code>--full</code> run</h3>
+<pre><code>Your goal
+  -&gt; Planner: requirement &gt; features &gt; stories &gt; tasks
+  -&gt; Analyzer: blocks gaps and oversized tasks
+  -&gt; YOU: read plan.md, then --continue --yes
+  -&gt; each task: Developer, then tests, lint and scope checks
+  -&gt; each finished story: Reviewer, then Tester
+  -&gt; branch task/&lt;run-id&gt;
+  -&gt; YOU: read the diff and merge
+</code></pre>
+<h3>When the pipeline waits for you</h3>
+<p>You get a macOS notification when a run pauses or ends.</p>
+<table>
+<thead>
+<tr>
+<th>Status</th>
+<th>Meaning</th>
+<th>Do</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>WAITING_FOR_GO</code></td>
+<td>The plan is ready</td>
+<td>Read <code>plan.md</code>, then <code>--yes</code> or <code>--no</code></td>
+</tr>
+<tr>
+<td><code>WAITING_FOR_SCOPE</code></td>
+<td>A needed file was not in the plan</td>
+<td><code>--yes</code> to allow it</td>
+</tr>
+<tr>
+<td><code>WAITING_FOR_APPROVAL</code></td>
+<td>A new rule or playbook change is proposed</td>
+<td><code>--yes</code> or <code>--no</code></td>
+</tr>
+<tr>
+<td><code>DONE</code></td>
+<td>Branch ready</td>
+<td><code>git diff HEAD..task/&lt;run-id&gt;</code>, then <code>git merge</code></td>
+</tr>
+<tr>
+<td><code>STOPPED</code></td>
+<td>It could not finish; the reason is shown</td>
+<td>A story run can resume with <code>--continue &lt;run-id&gt; --yes</code></td>
+</tr>
+</tbody></table>
+<h3>Where the records are</h3>
+<ul>
+<li>This repository: <code>pipeline-runs/developer/&lt;run-id&gt;/</code></li>
+<li>Other projects: <code>~/.axon/pipeline/&lt;project&gt;/runs/&lt;run-id&gt;/</code></li>
+</ul>
+<p>Each has <code>plan.md</code>, <code>progress.log</code>, <code>diff.patch</code>, <code>findings.json</code> and <code>state.json</code>.</p>
+<h3>Cost and time</h3>
+<ul>
+<li>A session that reaches its spend cap continues by itself. There is <strong>no total limit unless you set</strong> <code>--max-task-usd</code>.</li>
+<li>Measured: a small run costs cents and takes about a minute. A 12-task feature cost about $50 and took several hours.</li>
+<li>A Claude account usage limit stops a run. Resume it after the reset with <code>--continue &lt;run-id&gt; --yes</code>.</li>
+</ul>
+<h2 id="7-copilot">7. Copilot</h2>
+<p>The Copilot path is built but has <strong>not been run for real</strong>. To try it:</p>
+<pre><code class="language-bash">copilot            # then /login
+export COPILOT_GITHUB_TOKEN=...     # never commit this
+python3 tools/build_plugin.py --runtime copilot --target-project /path/to/project
+</code></pre>
+<p>Section 8 of <a href="04-pipeline-plan.md">04-pipeline-plan.md</a> has the steps to check the CLI, VS Code and VS Code Insiders.</p>
+<h2 id="8-if-something-fails">8. If something fails</h2>
+<table>
+<thead>
+<tr>
+<th>Message</th>
+<th>Fix</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>Python 3.12 is required</code></td>
+<td>Do step 3 at the exact path</td>
+</tr>
+<tr>
+<td><code>no verify commands</code></td>
+<td>Add <code>.axon/config.json</code> and commit it</td>
+</tr>
+<tr>
+<td><code>uncommitted changes</code></td>
+<td>Commit or stash your work</td>
+</tr>
+<tr>
+<td><code>a branch named &#39;task&#39; blocks ...</code></td>
+<td>Rename that branch</td>
+</tr>
+<tr>
+<td><code>copilot_not_authenticated</code></td>
+<td><code>copilot</code>, then <code>/login</code>, then export the token</td>
+</tr>
+<tr>
+<td>A run stopped</td>
+<td><code>--status &lt;run-id&gt;</code> shows why</td>
+</tr>
+</tbody></table>
+<h2 id="9-good-to-know">9. Good to know</h2>
+<ul>
+<li>You approve plans and you merge. Nothing is merged or pushed for you.</li>
+<li>Read the diff before merging. The agents have passed work that did not run.</li>
+<li>Learning means new rules and playbook changes that you approve. It does not make mistakes impossible.</li>
+</ul>
+
+<script type="module">import m from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";m.initialize({startOnLoad:true,theme:"neutral"});</script>
+</body></html>

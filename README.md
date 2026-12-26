@@ -4,7 +4,7 @@ You give one goal. Agents build it, other agents check it, and you merge a branc
 
 The second aim is to make the Developer agent's **instructions** get better over time, and to prove it with a locked benchmark. The model never changes, only the playbook it follows.
 
-**Where it stands (2026-12-24):** delivery works on Claude Code. The improvement loop is built and rehearsed, but **no playbook change has been kept yet**, so improvement is not yet proven. See [Status and limits](#status-and-limits).
+**Set up and use it:** [Setup and usage guide](docs/07-setup-and-usage-guide.md). What is done and what is unproven: the Progress tracker in [the plan](docs/04-pipeline-plan.md).
 
 ## Why
 
@@ -132,15 +132,10 @@ To see the practice app: `cd practice-repo && $PY -m mini_roll.server`, then ope
 
 ## Status and limits
 
-**Works:** lite, planned and quick runs on Claude Code; runs on the pipeline's own code; benchmark validation.
-
-**Not proven yet:**
-- A playbook change that is kept, and a full live improvement round
-- Any live Copilot model call
-- Calibration and full replay under the tightened sandbox
+See the Progress tracker in [the plan](docs/04-pipeline-plan.md). Not proven yet: any live Copilot call, a kept playbook change, and calibration and replay under the tightened sandbox.
 
 **Keep in mind:**
-- Scores apply to Python tasks in Mini-ROLL, not to all software work.
+- Benchmark scores apply to Python tasks in Mini-ROLL, not to all software work.
 - `--target repo` lets agents edit the code that runs them. Read the diff before merging.
 - A sandboxed session can still reach any localhost port.
 
